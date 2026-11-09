@@ -93,6 +93,9 @@
 
 Grab the latest signed APK from the [Releases](https://github.com/kushagrasinghx/BitChord/releases) page. Sideloading requires enabling "Install unknown apps" for whichever app you download it with.
 
+**macOS and Linux:** the desktop app can be run and packaged from source. See the [desktop build guide](DESKTOP.md) for JDK requirements, run commands, and installers.
+
+
 
 </div>
 

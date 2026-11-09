@@ -17,7 +17,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "BitChord"
 include(":shared")
-include(":sharedUi")
+include(":desktopUi")
+include(":desktopApp")
 
 // The Android module only when there is an SDK to build it against. A machine
 // set up for the desktop alone has none, and including it there fails at
@@ -33,10 +34,15 @@ val androidSdk: String? = file("local.properties")
     ?: System.getenv("ANDROID_HOME")
     ?: System.getenv("ANDROID_SDK_ROOT")
 
-if (androidSdk != null && file(androidSdk).isDirectory) {
+val androidEnabled = !providers.gradleProperty("bitchord.desktopOnly").map(String::toBoolean).getOrElse(false) &&
+    androidSdk != null && file(androidSdk).isDirectory
+gradle.extra["bitchord.androidEnabled"] = androidEnabled
+
+if (androidEnabled) {
+    include(":sharedUi")
     include(":app")
     include(":tv")
     include(":wearos")
 } else {
-    logger.lifecycle("No Android SDK found — building the desktop targets only.")
+    logger.lifecycle("Android modules disabled — building the desktop targets only.")
 }

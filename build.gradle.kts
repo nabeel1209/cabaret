@@ -44,6 +44,9 @@ buildscript {
 extra["bitchordVersionCode"] = 39
 extra["bitchordVersionName"] = "1.9.1"
 
+// Mobile and desktop must use the same default service for cross-platform parties.
+extra["bitchordListenTogetherServer"] = "https://api.bitchord.kushagrasingh.in"
+
 /*
  * Bump this by hand before cutting each sideloaded test build ("beta2",
  * "beta3", ...) and blank it out before cutting the real release. Marks the

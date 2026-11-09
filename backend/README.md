@@ -297,9 +297,8 @@ LISTEN_TOGETHER_SERVER=https://<service>.onrender.com
 That becomes `BuildConfig.LISTEN_TOGETHER_SERVER` and seeds the address box on
 the Listen Together screen. It is only a default — anything typed into that box
 wins and persists, so running your own copy of this server never means editing
-the build. `local.properties` is gitignored, so a fresh checkout builds with an
-empty default and simply asks for an address the first time the screen is
-opened.
+the build. `local.properties` is gitignored. A fresh checkout uses the shared mobile/desktop
+production default defined in the root build file; a custom address remains optional.
 
 Two things about Render specifically:
 

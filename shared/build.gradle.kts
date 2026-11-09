@@ -2,12 +2,15 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
-    id("com.android.library")
+    id("com.android.library") apply false
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val androidEnabled = gradle.extra["bitchord.androidEnabled"] as Boolean
+if (androidEnabled) apply(plugin = "com.android.library")
+
 kotlin {
-    androidTarget {
+    if (androidEnabled) androidTarget {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
         }
@@ -47,7 +50,7 @@ kotlin {
                 compileOnly("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
             }
         }
-        androidMain.get().dependsOn(jvmSharedMain)
+        if (androidEnabled) androidMain.get().dependsOn(jvmSharedMain)
         jvmMain.get().dependsOn(jvmSharedMain)
 
         commonMain.dependencies {
@@ -63,7 +66,7 @@ kotlin {
     }
 }
 
-android {
+if (androidEnabled) extensions.configure<com.android.build.gradle.LibraryExtension> {
     namespace = "com.music.bitchord.shared"
     compileSdk = 36
 }
