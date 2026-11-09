@@ -983,8 +983,10 @@ internal fun ShelfCard(
 ) {
     Column(
         modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
-            .contextClick(onLongPress),
+            .contextClick(onLongPress)
+            .padding(bottom = 4.dp),
     ) {
         when (item.browseId) {
             "local:downloads" -> {
@@ -1067,7 +1069,7 @@ internal fun ShelfCard(
                 text = item.title,
                 style = MaterialTheme.typography.titleMedium,
                 color = if (isCurrent) PlayingAccent else MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )

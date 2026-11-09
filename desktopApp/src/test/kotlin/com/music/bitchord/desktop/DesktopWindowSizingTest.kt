@@ -2,11 +2,27 @@ package com.music.bitchord.desktop
 
 import java.awt.Insets
 import java.awt.Rectangle
+import javafx.geometry.Rectangle2D
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class DesktopWindowSizingTest {
+    @Test fun signInOpensCenteredAtCompactSize() {
+        val area = Rectangle2D(0.0, 0.0, 1920.0, 1040.0)
+        assertEquals(Rectangle2D(720.0, 210.0, 480.0, 620.0), DesktopWebSignIn.openingBounds(area))
+    }
+
+    @Test fun signInFitsSmallScaledWorkArea() {
+        val area = Rectangle2D(0.0, 32.0, 512.0, 480.0)
+        val opening = DesktopWebSignIn.openingBounds(area)
+        assertTrue(area.contains(opening))
+        assertTrue(opening.width < 480.0)
+        assertTrue(opening.height < 480.0)
+        assertEquals(area.minX + area.width / 2, opening.minX + opening.width / 2)
+        assertEquals(area.minY + area.height / 2, opening.minY + opening.height / 2)
+    }
+
     @Test fun openingWindowFitsLaptopAndDesktopWorkAreas() {
         for ((width, height) in listOf(800 to 600, 1024 to 768, 1280 to 720,
             1366 to 768, 1440 to 900, 1920 to 1080, 2560 to 1440, 3840 to 2160)) {

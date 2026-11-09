@@ -7,6 +7,7 @@ import java.nio.file.Path
 import javafx.application.Platform
 import javafx.concurrent.Worker
 import javafx.geometry.Insets
+import javafx.geometry.Rectangle2D
 import javafx.scene.Scene
 import javafx.scene.control.Button
 import javafx.scene.control.Label
@@ -15,6 +16,7 @@ import javafx.scene.layout.HBox
 import javafx.scene.layout.Priority
 import javafx.scene.layout.Region
 import javafx.scene.web.WebView
+import javafx.stage.Screen
 import javafx.stage.Stage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -53,6 +55,17 @@ internal object DesktopWebSignIn {
 
     /** The `sp_dc` cookie's value, taken as soon as Spotify sets it. */
     suspend fun captureSpotify(): String = capture(Service.SPOTIFY)
+
+    internal fun openingBounds(workArea: Rectangle2D): Rectangle2D {
+        val width = minOf(480.0, workArea.width * 0.85)
+        val height = minOf(620.0, workArea.height * 0.85)
+        return Rectangle2D(
+            workArea.minX + (workArea.width - width) / 2,
+            workArea.minY + (workArea.height - height) / 2,
+            width,
+            height,
+        )
+    }
 
     private suspend fun capture(service: Service): String {
         check(available) { "This desktop cannot show a sign-in window (JavaFX did not start)." }
@@ -108,7 +121,13 @@ internal object DesktopWebSignIn {
                 bar.children += confirm
             }
             root.bottom = bar
-            stage.scene = Scene(root, 480.0, 760.0)
+            stage.scene = Scene(root)
+            // JavaFX reports the usable work area in logical pixels.
+            val bounds = openingBounds(Screen.getPrimary().visualBounds)
+            stage.width = bounds.width
+            stage.height = bounds.height
+            stage.x = bounds.minX
+            stage.y = bounds.minY
             // Closing the window is the listener cancelling.
             stage.setOnHidden { cancel() }
             load()
