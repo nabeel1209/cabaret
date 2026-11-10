@@ -234,6 +234,7 @@ internal fun InlineQueue(
     onRevealPlayer: () -> Unit = {},
     onHidePlayer: () -> Unit = {},
     modifier: Modifier = Modifier,
+    headerContent: @Composable () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(listState) {
@@ -311,6 +312,7 @@ internal fun InlineQueue(
             }
         }
         Spacer(Modifier.height(4.dp))
+        headerContent()
         Box(
             modifier = Modifier
                 .fillMaxWidth()

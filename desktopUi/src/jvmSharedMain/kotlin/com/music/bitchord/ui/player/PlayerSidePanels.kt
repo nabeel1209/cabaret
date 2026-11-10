@@ -148,6 +148,7 @@ fun QueueSidePanel(
     onMove: (Int, Int) -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
+    headerContent: @Composable () -> Unit = {},
 ) {
     InlineQueue(
         queue = queue,
@@ -159,5 +160,6 @@ fun QueueSidePanel(
         onMove = onMove,
         onClear = onClear,
         modifier = modifier,
+        headerContent = headerContent,
     )
 }

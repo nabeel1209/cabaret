@@ -777,6 +777,7 @@ fun NowPlayingScreen(
     playerTranslateToggle: MutableState<Boolean>? = null,
     playerShowingTranslation: MutableState<Boolean>? = null,
     modifier: Modifier = Modifier,
+    queueHeaderContent: @Composable () -> Unit = {},
 ) {
     val density = LocalDensity.current
     val haptics = rememberHaptics()
@@ -2214,6 +2215,7 @@ fun NowPlayingScreen(
                             onClear = onClearQueue,
                             onDragActiveChange = onQueueDragActiveChange,
                             modifier = Modifier.fillMaxSize(),
+                            headerContent = queueHeaderContent,
                         )
                     },
                 )
@@ -3646,6 +3648,7 @@ fun NowPlayingScreen(
                                     onRevealPlayer = { queueControlsOpen = true },
                                     onHidePlayer = { queueControlsOpen = false },
                                     modifier = Modifier.weight(1f),
+                                    headerContent = queueHeaderContent,
                                 )
                             }
                         }

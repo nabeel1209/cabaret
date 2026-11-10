@@ -39,7 +39,7 @@ function downloadsFor(published: PublishedExtension | null): Download[] {
       href: published ? downloadUrl(published.files.chrome) : config.extensionChromeUrl,
       Icon: FaChrome,
       steps: [
-        `Extract the zip somewhere you’ll keep it. It holds one folder, ${folder('chrome')}.`,
+        'Extract the zip somewhere you’ll keep it. It holds one folder.',
         'Open chrome://extensions and turn on Developer mode.',
         'Choose Load unpacked and select that folder.',
         'Come back to this page: the status above turns to Installed.',
@@ -57,7 +57,7 @@ function downloadsFor(published: PublishedExtension | null): Download[] {
       href: published ? downloadUrl(published.files.firefox) : config.extensionFirefoxUrl,
       Icon: FaFirefoxBrowser,
       steps: [
-        `Extract the zip. It holds one folder, ${folder('firefox')}.`,
+        'Extract the zip. It holds one folder.',
         'Open about:debugging#/runtime/this-firefox and choose Load Temporary Add-on.',
         'Select manifest.json inside that folder.',
         'Firefox removes temporary add-ons when it quits; a signed version is coming.',

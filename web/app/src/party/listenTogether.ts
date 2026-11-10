@@ -120,8 +120,12 @@ export function partySettings(): Settings {
   }
 }
 
+export const usePartySettings = create<Settings>(() => partySettings());
+
 export function savePartySettings(change: Partial<Settings>): void {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...partySettings(), ...change }));
+  const next = { ...partySettings(), ...change };
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+  usePartySettings.setState(next);
 }
 
 /** The server parties are made on: the custom one if set, else BitChord's. */

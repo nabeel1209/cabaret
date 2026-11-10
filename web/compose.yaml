@@ -1,0 +1,16 @@
+name: bitchord-web
+
+services:
+  web:
+    build:
+      context: .
+      args:
+        VITE_PARTY_SERVER_URL: "${VITE_PARTY_SERVER_URL:?Set VITE_PARTY_SERVER_URL or pass --env-file web/app/.env.local}"
+    restart: unless-stopped
+    ports:
+      - "${WEB_BIND_IP:-127.0.0.1}:${WEB_HOST_PORT:-8011}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 3

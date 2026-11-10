@@ -1,0 +1,160 @@
+import { useMutation } from '@tanstack/react-query';
+import { Users } from 'lucide-react';
+import { useId, useState } from 'react';
+import { PrefetchLink } from '@/components/PrefetchLink';
+import { useSignedIn } from '@/data/music/queries';
+import { useExtension } from '@/extension/useExtension';
+import { cleanCode, CODE_LENGTH, inviteUrl, sanitizeServerUrl } from '@/party/invite';
+import { DEFAULT_SERVER, messageOf, partyServer, previewParty, useParty, usePartySettings } from '@/party/listenTogether';
+import { usePartyMembership } from '@/party/useParty';
+import { usePlayer } from '@/state/player';
+import { useUi } from '@/state/ui';
+
+const action = 'rounded-pill bg-quaternary px-3 py-1.5 type-callout-emphasized hover:bg-tertiary disabled:opacity-45';
+const detail = 'type-callout text-secondary';
+type Membership = ReturnType<typeof usePartyMembership>;
+
+function closeQueue() {
+  const ui = useUi.getState();
+  ui.closeSidePanel();
+  if (ui.fullScreen) ui.setFullScreen(false);
+}
+
+export function QueueParty() {
+  const code = useParty((s) => s.code);
+  const sessionError = useParty((s) => s.error);
+  const membership = usePartyMembership();
+  const error = membership.error ? messageOf(membership.error) : sessionError;
+
+  return (
+    <section aria-label="Listen Together" className="mx-5 mb-3 flex-none space-y-2 rounded-row bg-quinary p-3">
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="flex items-center gap-2 type-callout-emphasized"><Users size={16} aria-hidden="true" /> Listen Together</h4>
+        <PrefetchLink to="/settings/listen-together" className="type-callout text-key hover:underline" onClick={closeQueue} aria-label="Listen Together settings">
+          Settings
+        </PrefetchLink>
+      </div>
+      {code ? <QueuePartyRoom key={code} code={code} membership={membership} /> : <QueuePartyLanding membership={membership} />}
+      {membership.busy && <p role="status" className={detail}>Updating party…</p>}
+      {error && <p role="alert" className="type-callout text-red">{error}</p>}
+    </section>
+  );
+}
+
+function QueuePartyLanding({ membership }: { membership: Membership }) {
+  const signedIn = useSignedIn();
+  const extension = useExtension();
+  const server = usePartySettings((s) => sanitizeServerUrl(s.customServer) ?? DEFAULT_SERVER);
+  const [joining, setJoining] = useState(false);
+  const [code, setCode] = useState('');
+  const preview = useMutation({ mutationFn: (target: { code: string; server: string }) => previewParty(target.code, target.server) });
+  const cleaned = cleanCode(code);
+  const busy = membership.busy || preview.isPending;
+  const canJoin = signedIn && !!server && !busy;
+  const target = preview.variables;
+  const room = preview.data;
+
+  return (
+    <>
+      <div className="flex flex-wrap gap-2">
+        <button className={action} disabled={!canJoin} onClick={() => membership.submit({ type: 'start', autoplayEnabled: usePlayer.getState().autoplay })}>
+          Start a Party
+        </button>
+        <button className={action} aria-expanded={joining} disabled={busy} onClick={() => {
+          setJoining(!joining);
+          preview.reset();
+        }}>
+          Join with a Code
+        </button>
+      </div>
+      {!signedIn && <p className={detail}>
+        {extension.state === 'missing' ? (
+          <><PrefetchLink to="/extension" onClick={closeQueue} className="text-key hover:underline">Install BitChord Extension</PrefetchLink> to sign in to YouTube Music.</>
+        ) : 'Sign in to YouTube Music to start or join a party.'}
+      </p>}
+      {!server && <p className={detail}>Choose a party server in Listen Together settings.</p>}
+      {joining && (room && target ? (
+        <div className="space-y-2">
+          <p className={detail}>
+            {room.hostName ? `${room.hostName}’s party` : `Party ${target.code}`}
+            {room.memberCount > 0 && ` · ${room.memberCount} of ${room.maxMembers} listening`}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button className={action} disabled={busy} onClick={() => preview.reset()}>Back</button>
+            <button className={action} disabled={!canJoin || room.isFull} onClick={() => membership.submit({ type: 'join', ...target })}>
+              {room.isFull ? 'Party is full' : 'Join Party'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => {
+          event.preventDefault();
+          if (cleaned && canJoin) preview.mutate({ code: cleaned, server });
+        }}>
+          <input
+            className="w-24 rounded-[8px] bg-quaternary px-2.5 py-1.5 text-center type-callout tracking-wider uppercase"
+            aria-label="Party code"
+            placeholder="ABC123"
+            value={code}
+            disabled={busy}
+            onChange={(event) => {
+              setCode(event.currentTarget.value.replace(/[^A-Za-z0-9]/g, '').slice(0, CODE_LENGTH).toUpperCase());
+              preview.reset();
+            }}
+          />
+          <button className={action} type="submit" disabled={!cleaned || !canJoin}>
+            {preview.isPending ? 'Looking up…' : 'Look Up Party'}
+          </button>
+          {preview.isError && <p role="alert" className="basis-full type-callout text-red">{messageOf(preview.error)}</p>}
+        </form>
+      ))}
+    </>
+  );
+}
+
+function QueuePartyRoom({ code, membership }: { code: string; membership: Membership }) {
+  const members = useParty((s) => s.members);
+  const maxMembers = useParty((s) => s.maxMembers);
+  const you = useParty((s) => s.you?.memberId);
+  const connection = useParty((s) => s.connection);
+  const clockSynced = useParty((s) => s.clockSynced);
+  const [showMembers, setShowMembers] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<'copied' | 'failed' | null>(null);
+  const memberList = useId();
+  const status = connection === 'connecting'
+    ? 'Connecting…'
+    : connection === 'offline'
+      ? 'Offline'
+      : clockSynced ? 'In sync' : 'Syncing clocks…';
+
+  async function copyInvite() {
+    try {
+      await navigator.clipboard.writeText(inviteUrl(code, partyServer(), location.origin));
+      setCopyStatus('copied');
+    } catch {
+      setCopyStatus('failed');
+    }
+  }
+
+  return (
+    <>
+      <p role="status" className={detail}><span className="font-semibold tracking-wider text-primary">{code}</span> · {status}</p>
+      <div className="flex flex-wrap gap-2">
+        <button className={action} aria-controls={memberList} aria-expanded={showMembers} onClick={() => setShowMembers(!showMembers)}>
+          Members · {members.length}/{maxMembers}
+        </button>
+        <button className={action} onClick={() => void copyInvite()}>{copyStatus === 'copied' ? 'Link Copied' : 'Copy Invite Link'}</button>
+        <button className={`${action} text-red`} disabled={membership.busy} onClick={() => membership.submit({ type: 'leave' })}>Leave Party</button>
+      </div>
+      {copyStatus === 'failed' && <p role="alert" className={detail}>Couldn’t copy the link. You can share the party code above.</p>}
+      <ul id={memberList} hidden={!showMembers} className="max-h-24 overflow-y-auto text-primary">
+        {members.map((member) => (
+          <li key={member.memberId} className="flex justify-between gap-2 py-0.5 type-callout">
+            <span className="truncate">{member.displayName || 'Someone'}{member.memberId === you && ' (you)'}</span>
+            <span className="flex-none text-secondary">{member.isHost && 'Host'}{!member.connected && (member.isHost ? ' · Away' : 'Away')}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}

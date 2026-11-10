@@ -245,7 +245,8 @@ internal object DesktopListenTogether {
     /** Public invite for the server that actually owns the current membership. */
     fun inviteUrl(code: String): String {
         val server = activePartyServerBase
-        return if (server.isNullOrBlank() || server == DEFAULT_SERVER) {
+        // The shared landing page is for the upstream service. A build can ship with a different server.
+        return if (server.isNullOrBlank() || server == "https://api.bitchord.kushagrasingh.in") {
             JamInvite.url(code)
         } else {
             "$server/invite/${code.uppercase()}"

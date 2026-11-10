@@ -42,6 +42,7 @@ export function AppShell() {
   const bannerDismissed = useUi((s) => s.installBannerDismissed);
   const dismissBanner = useUi((s) => s.dismissInstallBanner);
   const fullScreen = useUi((s) => s.fullScreen);
+  const queueOpen = useUi((s) => s.sidePanel === 'up-next' && !s.fullScreen);
 
   let banner = null;
   if (mobile) {
@@ -74,13 +75,17 @@ export function AppShell() {
   return (
     <div className="grid h-full grid-rows-[minmax(0,1fr)_auto]">
       {/* The side panel slides in from beyond the right edge; never let it scroll the page. */}
-      <div className="relative min-h-0 overflow-hidden">
+      <div
+        id="app-surface"
+        className="relative min-h-0 overflow-hidden bg-[color:var(--page-tint,var(--pageBG))] transition-colors duration-(--duration-panel) ease-in"
+      >
         <Sidebar />
         <MobileTopBar />
-        {/* The page scrolls under the fixed sidebar and the floating player. */}
+        {/* On wide windows the queue gets its own column beside the scrolling page. */}
         <main
           id="scrollable-page"
-          className="absolute inset-0 overflow-x-hidden overflow-y-auto pl-(--web-navigation-width) [scrollbar-gutter:stable] data-tint:bg-(--page-tint) data-tint:transition-[background-color] data-tint:duration-300 data-tint:ease-in max-sm:pt-(--mobile-top-bar-height) max-sm:pl-0"
+          data-queue-open={queueOpen || undefined}
+          className="absolute inset-0 overflow-x-hidden overflow-y-auto pl-(--web-navigation-width) transition-[right] duration-(--duration-panel) ease-(--ease-out-panel) [scrollbar-gutter:stable] min-[1180px]:data-queue-open:right-(--side-panel-width) max-sm:pt-(--mobile-top-bar-height) max-sm:pl-0"
         >
           {/* Clears the floating pill: its height, its offset, and some air. */}
           <div className="min-h-full pb-[calc(var(--player-pill-height)+var(--player-bottom-offset)+40px)]">

@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Check, Copy, Crown, LogOut, UserMinus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
@@ -7,18 +7,16 @@ import { useSignedIn } from '@/data/music/queries';
 import { cleanCode, inviteUrl } from '@/party/invite';
 import {
   controlsLocked,
-  createParty,
   DEFAULT_SERVER,
-  joinParty,
-  leaveParty,
   messageOf,
   party,
   partyServer,
-  partySettings,
   previewParty,
   savePartySettings,
   useParty,
+  usePartySettings,
 } from '@/party/listenTogether';
+import { usePartyMembership } from '@/party/useParty';
 import { usePlayer } from '@/state/player';
 import { Toggle } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
@@ -29,6 +27,7 @@ const primary = 'flex-none rounded-pill bg-key-bg px-4 py-1.5 type-body-emphasiz
 // The code, large, as the phone shows it.
 const invite = 'flex flex-col items-center gap-2.5 rounded-[10px] bg-quinary px-4 py-7 text-center';
 const inviteCode = 'type-[700_40px/48px] tracking-[0.18em]';
+type Membership = ReturnType<typeof usePartyMembership>;
 
 /**
  * Listen Together (ListenTogetherScreen on the phone): start a party or join
@@ -44,19 +43,21 @@ export default function ListenTogetherPage() {
   const inviteServer = search.get('server');
   const state = useParty();
   const signedIn = useSignedIn();
+  const membership = usePartyMembership();
+  const partyError = membership.error ? messageOf(membership.error) : state.error;
 
   return (
     <div className={settingsUi.centered}>
       <PageHeader title="Listen Together" />
       <div className={settingsUi.body}>
         {state.code ? (
-          <InParty />
+          <InParty membership={membership} />
         ) : inviteCode ? (
-          <InviteCard code={inviteCode} server={inviteServer} signedIn={signedIn} />
+          <InviteCard code={inviteCode} server={inviteServer} signedIn={signedIn} membership={membership} />
         ) : (
-          <StartOrJoin signedIn={signedIn} />
+          <StartOrJoin signedIn={signedIn} membership={membership} />
         )}
-        {state.error && <p className={error}>{state.error}</p>}
+        {partyError && <p className={error}>{partyError}</p>}
       </div>
     </div>
   );
@@ -71,16 +72,11 @@ function SignInFirst() {
   );
 }
 
-function StartOrJoin({ signedIn }: { signedIn: boolean }) {
+function StartOrJoin({ signedIn, membership }: { signedIn: boolean; membership: Membership }) {
   const navigate = useNavigate();
   const [code, setCode] = useState('');
-  const [settings, setSettings] = useState(partySettings);
+  const settings = usePartySettings();
   const autoplay = usePlayer((s) => s.autoplay);
-  const create = useMutation({ mutationFn: () => createParty({ autoplayEnabled: autoplay }) });
-  const update = (change: Partial<typeof settings>) => {
-    savePartySettings(change);
-    setSettings(partySettings());
-  };
 
   return (
     <>
@@ -94,8 +90,8 @@ function StartOrJoin({ signedIn }: { signedIn: boolean }) {
             <span>Start a Party</span>
             <span className={settingsUi.rowDetail}>Whatever you’re playing comes with you.</span>
           </span>
-          <button className={primary} disabled={!signedIn || create.isPending} onClick={() => create.mutate()}>
-            {create.isPending ? 'Starting…' : 'Start'}
+          <button className={primary} disabled={!signedIn || membership.busy} onClick={() => membership.submit({ type: 'start', autoplayEnabled: autoplay })}>
+            {membership.busy ? 'Please wait…' : 'Start'}
           </button>
         </div>
         <form
@@ -132,7 +128,7 @@ function StartOrJoin({ signedIn }: { signedIn: boolean }) {
             placeholder="Your YouTube name"
             value={settings.nickname}
             maxLength={80}
-            onChange={(e) => update({ nickname: e.currentTarget.value })}
+            onChange={(e) => savePartySettings({ nickname: e.currentTarget.value })}
           />
         </label>
         <label className={settingsUi.controlRow}>
@@ -141,7 +137,7 @@ function StartOrJoin({ signedIn }: { signedIn: boolean }) {
             className={settingsUi.input}
             placeholder={DEFAULT_SERVER ? new URL(DEFAULT_SERVER).host : 'party.example.com'}
             value={settings.customServer}
-            onChange={(e) => update({ customServer: e.currentTarget.value })}
+            onChange={(e) => savePartySettings({ customServer: e.currentTarget.value })}
           />
         </label>
       </section>
@@ -151,9 +147,8 @@ function StartOrJoin({ signedIn }: { signedIn: boolean }) {
 }
 
 /** An invite: who's in it, then a tap to join (the tap also lets the browser start audio). */
-function InviteCard({ code, server, signedIn }: { code: string; server: string | null; signedIn: boolean }) {
+function InviteCard({ code, server, signedIn, membership }: { code: string; server: string | null; signedIn: boolean; membership: Membership }) {
   const preview = useQuery({ queryKey: ['party', 'preview', code, server], queryFn: () => previewParty(code, server), retry: false });
-  const join = useMutation({ mutationFn: () => joinParty(code, server) });
   const data = preview.data;
   return (
     <div className={invite}>
@@ -176,10 +171,10 @@ function InviteCard({ code, server, signedIn }: { code: string; server: string |
       {!signedIn && <SignInFirst />}
       <button
         className="mt-1.5 flex-none rounded-pill bg-key-bg px-7 py-2.5 type-title-3-emphasized text-white disabled:opacity-45"
-        disabled={!signedIn || join.isPending || data?.isFull || preview.isError}
-        onClick={() => join.mutate()}
+        disabled={!signedIn || membership.busy || data?.isFull || preview.isError}
+        onClick={() => membership.submit({ type: 'join', code, server })}
       >
-        {data?.isFull ? 'This party is full' : join.isPending ? 'Joining…' : 'Tap to Join'}
+        {data?.isFull ? 'This party is full' : membership.busy ? 'Please wait…' : 'Tap to Join'}
       </button>
     </div>
   );
@@ -194,14 +189,13 @@ function Avatar({ name, url, large = false }: { name: string; url: string | null
   );
 }
 
-function InParty() {
+function InParty({ membership }: { membership: Membership }) {
   const state = useParty();
   const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
   const isHost = state.you?.isHost === true;
   const locked = controlsLocked(state);
-  const custom = partyServer() && partyServer() !== DEFAULT_SERVER ? partyServer() : null;
-  const link = inviteUrl(state.code!, custom);
+  const link = inviteUrl(state.code!, partyServer(), location.origin);
   useEffect(() => {
     if (!copied) return;
     const t = setTimeout(() => setCopied(false), 1500);
@@ -294,7 +288,7 @@ function InParty() {
         </>
       )}
 
-      <button className="mx-4 mt-6 inline-flex items-center gap-1.5 type-body-emphasized text-red" onClick={() => void leaveParty().then(() => navigate('/settings/listen-together'))}>
+      <button className="mx-4 mt-6 inline-flex items-center gap-1.5 type-body-emphasized text-red disabled:opacity-45" disabled={membership.busy} onClick={() => membership.submit({ type: 'leave' }, () => navigate('/settings/listen-together'))}>
         <LogOut size={15} />
         Leave Party
       </button>

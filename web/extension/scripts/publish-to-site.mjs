@@ -3,6 +3,7 @@
 //
 //   web/app/public/downloads/bitchord-extension-chrome (<version>).zip
 //   web/app/public/downloads/bitchord-extension-firefox (<version>).zip
+//   web/app/public/downloads/bitchord-extension-<browser>.zip (fallback URLs)
 //   web/app/public/downloads/extension.json    { version, builtAt, files }
 //
 // Each zip holds a single folder (bitchord-extension-<browser> (<version>)/) rather than
@@ -18,8 +19,6 @@ import { zipSync } from 'fflate';
 const output = fileURLToPath(new URL('../.output/', import.meta.url));
 const target = fileURLToPath(new URL('../../app/public/downloads/', import.meta.url));
 mkdirSync(target, { recursive: true });
-// Each version's zips are named for it; the previous ones go.
-for (const name of readdirSync(target)) if (/^bitchord-extension-.*\.zip$/.test(name)) rmSync(join(target, name));
 
 function filesUnder(dir) {
   return readdirSync(dir).flatMap((name) => {
@@ -47,7 +46,9 @@ for (const [browser, folder] of Object.entries(builds)) {
     entries[`${parent}/${relative(root, file).split(sep).join('/')}`] = readFileSync(file);
   }
   const name = `${parent}.zip`;
-  writeFileSync(join(target, name), zipSync(entries, { level: 9 }));
+  const zip = zipSync(entries, { level: 9 });
+  writeFileSync(join(target, name), zip);
+  writeFileSync(join(target, `bitchord-extension-${browser}.zip`), zip);
   files[browser] = name;
   console.log(`${folder} -> app/public/downloads/${name} (${parent}/, v${version})`);
 }
@@ -57,3 +58,9 @@ writeFileSync(
   `${JSON.stringify({ version, builtAt: new Date().toISOString(), files }, null, 2)}\n`,
 );
 console.log(`app/public/downloads/extension.json (v${version})`);
+
+for (const name of readdirSync(target)) {
+  if (/^bitchord-extension-(chrome|firefox) \([\d.]+\)\.zip$/.test(name) && !Object.values(files).includes(name)) {
+    rmSync(join(target, name));
+  }
+}

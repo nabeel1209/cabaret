@@ -95,7 +95,7 @@ export function DetailHeader({ info, onPlay, onShuffle, canPlay, extra, motion }
           )}
         </div>
       )}
-      <div className="mt-3.5 flex items-center gap-3.5 self-end [grid-area:actions]">
+      <div className="mt-3.5 flex flex-wrap items-center gap-3.5 self-end [grid-area:actions]">
         <button className={detailButton.circle} aria-label="Shuffle" onClick={onShuffle} disabled={!canPlay}>
           <Shuffle size={18} strokeWidth={2.2} />
         </button>

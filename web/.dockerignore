@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/.output
+**/.wxt
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+app/public/downloads/
+docs/
+fixtures/

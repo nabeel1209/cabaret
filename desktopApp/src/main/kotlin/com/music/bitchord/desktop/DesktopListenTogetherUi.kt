@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,10 +15,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,9 +47,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,25 +64,174 @@ import com.music.bitchord.data.listentogether.JamInvite
 import com.music.bitchord.data.listentogether.PartyActivity
 import com.music.bitchord.data.listentogether.PartyMember
 import com.music.bitchord.data.listentogether.PartyPreview
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Owned by the app so closing a queue or settings panel does not cancel a membership request. */
+internal class DesktopPartyActions(private val scope: CoroutineScope) {
+    var busy by mutableStateOf(false)
+        private set
+
+    fun launch(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                action()
+            } finally {
+                busy = false
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DesktopQueueParty(
+    autoplayEnabled: Boolean,
+    signedIn: Boolean,
+    actions: DesktopPartyActions,
+    onOpenSettings: () -> Unit,
+) {
+    val state by DesktopListenTogether.state.collectAsState()
+    val code = state.code
+    Column(
+        Modifier.fillMaxWidth().padding(end = 8.dp, bottom = 8.dp)
+            .desktopCardInset(RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Groups, null, tint = DesktopSecondary, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                DesktopStrings["listen_together", "Listen together"],
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onOpenSettings, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Rounded.Settings, "Listen Together settings", tint = DesktopSecondary, modifier = Modifier.size(17.dp))
+            }
+        }
+        if (code == null) {
+            QueuePartyLanding(autoplayEnabled, signedIn, actions, state.error)
+        } else {
+            key(code) { QueuePartyRoom(code, state, actions) }
+            state.error?.let { Text(it, color = DesktopDestructive, style = MaterialTheme.typography.bodySmall) }
+        }
+        if (actions.busy) Text("Updating party…", color = DesktopSecondary, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QueuePartyLanding(autoplayEnabled: Boolean, signedIn: Boolean, actions: DesktopPartyActions, sessionError: String?) {
+    val customServer by DesktopListenTogether.customServerUrl.collectAsState()
+    val hasServer = remember(customServer) { DesktopListenTogether.hasServer }
+    var showJoin by remember { mutableStateOf(false) }
+    var code by remember { mutableStateOf("") }
+    var preview by remember(customServer) { mutableStateOf<PartyPreview?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val enabled = signedIn && hasServer && !actions.busy
+
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextButton(enabled = enabled, onClick = {
+            error = null
+            actions.launch {
+                DesktopListenTogether.createParty(autoplayEnabled = autoplayEnabled)
+                    .onFailure { error = it.message ?: "Couldn’t start a party." }
+            }
+        }) { Text("Start a party") }
+        TextButton(enabled = !actions.busy, onClick = {
+            showJoin = !showJoin
+            preview = null
+            error = null
+        }) { Text("Join with a code") }
+    }
+    if (!signedIn) Text("Sign in to YouTube Music to start or join a party.", color = DesktopSecondary, style = MaterialTheme.typography.bodySmall)
+    if (!hasServer) Text("Choose a party server in Listen Together settings.", color = DesktopSecondary, style = MaterialTheme.typography.bodySmall)
+    if (showJoin) {
+        val room = preview
+        if (room == null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { value ->
+                        code = value.filter { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' }
+                            .take(DesktopListenTogether.CODE_LENGTH).uppercase(Locale.ROOT)
+                        error = null
+                    },
+                    label = { Text(DesktopStrings["listen_together_code", "Party code"]) },
+                    placeholder = { Text("ABC123") },
+                    singleLine = true,
+                    enabled = !actions.busy,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(enabled = enabled && code.length == DesktopListenTogether.CODE_LENGTH, onClick = {
+                    error = null
+                    actions.launch {
+                        DesktopListenTogether.previewParty(code)
+                            .onSuccess { preview = it }
+                            .onFailure { error = it.message ?: "Couldn’t look up this party." }
+                    }
+                }) { Text("Look up party") }
+            }
+        } else {
+            val title = room.hostName.takeIf(String::isNotBlank)?.let { "${it}’s party" } ?: "Party $code"
+            val count = if (room.memberCount > 0) " · ${room.memberCount} of ${room.maxMembers} listening" else ""
+            Text(title + count, color = DesktopSecondary, style = MaterialTheme.typography.bodySmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(enabled = !actions.busy, onClick = { preview = null; error = null }) { Text("Back") }
+                TextButton(enabled = enabled && !room.isFull, onClick = {
+                    error = null
+                    actions.launch {
+                        DesktopListenTogether.joinParty(code).onFailure { error = it.message ?: "Couldn’t join this party." }
+                    }
+                }) { Text(if (room.isFull) "Party is full" else "Join party") }
+            }
+        }
+    }
+    (error ?: sessionError)?.let { Text(it, color = DesktopDestructive, style = MaterialTheme.typography.bodySmall) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QueuePartyRoom(code: String, state: DesktopListenTogether.State, actions: DesktopPartyActions) {
+    var showMembers by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf<Boolean?>(null) }
+    Text("$code · ${connectionLine(state)}", color = DesktopSecondary, style = MaterialTheme.typography.bodySmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextButton(onClick = { showMembers = !showMembers }) { Text("Members · ${state.members.size}/${state.maxMembers}") }
+        TextButton(onClick = { copied = DesktopExternalLinks.copy(DesktopListenTogether.inviteUrl(code)).isSuccess }) {
+            Text(if (copied == true) "Link copied" else "Copy invite link")
+        }
+        TextButton(enabled = !actions.busy, onClick = { actions.launch { DesktopListenTogether.leaveParty() } }) {
+            Text("Leave party", color = DesktopDestructive)
+        }
+    }
+    if (copied == false) Text("Couldn’t copy the link. You can share the party code above.", color = DesktopSecondary, style = MaterialTheme.typography.bodySmall)
+    if (showMembers) {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 120.dp)) {
+            items(state.members, key = { it.memberId }) { member ->
+                MemberRow(member, isYou = member.memberId == state.you?.memberId, canKick = false, onKick = {})
+            }
+        }
+    }
+}
+
 /** Desktop counterpart of Android's complete Listen Together page. */
 @Composable
-internal fun DesktopListenTogetherDialog(autoplayEnabled: Boolean, onDismiss: () -> Unit) {
+internal fun DesktopListenTogetherDialog(autoplayEnabled: Boolean, actions: DesktopPartyActions, onDismiss: () -> Unit) {
     val state by DesktopListenTogether.state.collectAsState()
     val activity by DesktopListenTogether.activity.collectAsState()
     val server by DesktopListenTogether.customServerUrl.collectAsState()
     val serverStatus by DesktopListenTogether.serverStatus.collectAsState()
-    val scope = rememberCoroutineScope()
     var code by remember { mutableStateOf("") }
     var nickname by remember { mutableStateOf(DesktopListenTogether.nickname()) }
     var maxMembers by remember { mutableStateOf(5) }
     var serverDraft by remember { mutableStateOf(server) }
     var preview by remember { mutableStateOf<PartyPreview?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    val busy = actions.busy
     var localError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(server) {
@@ -116,13 +269,7 @@ internal fun DesktopListenTogetherDialog(autoplayEnabled: Boolean, onDismiss: ()
                     state = state,
                     activity = activity,
                     busy = busy,
-                    onLeave = {
-                        busy = true
-                        scope.launch {
-                            DesktopListenTogether.leaveParty()
-                            busy = false
-                        }
-                    },
+                    onLeave = { actions.launch { DesktopListenTogether.leaveParty() } },
                 )
                 preview != null -> JoinConfirmation(
                     preview = preview!!,
@@ -135,12 +282,10 @@ internal fun DesktopListenTogetherDialog(autoplayEnabled: Boolean, onDismiss: ()
                     error = localError ?: state.error,
                     onBack = { preview = null; localError = null },
                     onJoin = {
-                        busy = true
                         localError = null
-                        scope.launch {
+                        actions.launch {
                             DesktopListenTogether.joinParty(preview!!.code, nickname)
                                 .onFailure { localError = it.message }
-                            busy = false
                         }
                     },
                 )
@@ -178,22 +323,18 @@ internal fun DesktopListenTogetherDialog(autoplayEnabled: Boolean, onDismiss: ()
                     busy = busy,
                     error = localError ?: state.error,
                     onCreate = {
-                        busy = true
                         localError = null
-                        scope.launch {
+                        actions.launch {
                             DesktopListenTogether.createParty(nickname, maxMembers, autoplayEnabled)
                                 .onFailure { localError = it.message }
-                            busy = false
                         }
                     },
                     onPreview = {
-                        busy = true
                         localError = null
-                        scope.launch {
+                        actions.launch {
                             DesktopListenTogether.previewParty(code)
                                 .onSuccess { preview = it }
                                 .onFailure { localError = it.message }
-                            busy = false
                         }
                     },
                 )

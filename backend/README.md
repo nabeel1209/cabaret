@@ -244,6 +244,61 @@ To keep memory, bandwidth, and latency strictly bounded:
   entirely such tracks succeeds without changing the queue. Hand-queued tracks
   are never filtered.
 
+## Running with Docker Compose
+
+On the server, install Docker Engine with Docker Compose 2.24 or newer. From the
+repository root, run:
+
+```sh
+cd backend
+docker compose up -d --build --wait
+curl -fsS http://127.0.0.1:8010/healthz
+```
+
+The health endpoint returns `"ok":true`. Use `docker compose logs -f backend`
+to view logs. Run the same `up` command after pulling an update.
+
+The backend is published at `127.0.0.1:8010` on the server by default. Add an optional
+`backend/.env` file to set any `JAM_*` variables listed below. Set `JAM_HOST_PORT`
+to change the published port or `JAM_BIND_IP` to bind to a specific LAN address.
+Keep one backend container because active parties live in memory and are cleared
+when it restarts.
+
+### Public HTTPS access
+
+Keep the default loopback binding and put an HTTPS reverse proxy on the same
+host. Point your domain at the server and make sure the proxy can receive traffic
+on ports 80 and 443. For Caddy, add this site block:
+
+```caddyfile
+party.example.com {
+    reverse_proxy 127.0.0.1:8010 {
+        header_up X-Forwarded-For {client_ip}
+    }
+}
+```
+
+Use your domain in `backend/.env`:
+
+```dotenv
+JAM_PUBLIC_ORIGIN=https://party.example.com
+JAM_TRUST_PROXY=true
+```
+
+Only enable `JAM_TRUST_PROXY` when your proxy controls the forwarded client IP,
+as in the Caddy example. If you use the web player, also set `JAM_ALLOWED_ORIGINS`
+to its origin, for example `https://bitchord.in`. Apply the settings with
+`docker compose up -d --wait`, check `https://party.example.com/healthz`, and
+enter `https://party.example.com` as the server address in Listen Together.
+
+### Cloudflare Tunnel
+
+For `cloudflared` running directly on the Docker host, set the tunnel's published
+application service URL to `http://127.0.0.1:8010`. For a `cloudflared` container
+on the backend's Docker network, use `http://backend:8000`. Set `JAM_PUBLIC_ORIGIN`
+to the tunnel's public HTTPS URL and `JAM_TRUST_PROXY=false` in `backend/.env`
+when the tunnel connects directly to the backend.
+
 ## Deploying to Oracle Cloud (Always Free)
 
 This is what runs `https://api.bitchord.kushagrasingh.in`: one Always Free

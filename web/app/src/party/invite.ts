@@ -41,9 +41,15 @@ export function parseInvite(value: string): { code: string; serverUrl: string | 
   return null;
 }
 
-/** The link to share (JamInviteLink.url): a custom server's own invite page, else the public site's. */
-export function inviteUrl(code: string, customServer: string | null): string {
+/** Web invites open the player and carry the address of the server that owns the party. */
+export function inviteUrl(code: string, customServer: string | null, webOrigin?: string): string {
+  const path = `/invite/${code.toUpperCase()}`;
+  if (webOrigin) {
+    const url = new URL(path, webOrigin);
+    if (customServer) url.searchParams.set('server', customServer);
+    return url.href;
+  }
   const base = customServer?.trim().replace(/\/+$/, '');
   const origin = base && base.toLowerCase() !== INVITE_ORIGIN ? base : INVITE_ORIGIN;
-  return `${origin}/invite/${code.toUpperCase()}`;
+  return `${origin}${path}`;
 }

@@ -511,6 +511,7 @@ internal enum class DesktopRepeatMode {
 @Composable
 fun BitChordDesktopApp() {
     val scope = rememberCoroutineScope()
+    val partyActions = remember(scope) { DesktopPartyActions(scope) }
     // Filled once the audio engine exists. Local playback helpers use this single hook so every
     // transport and queue gesture reaches Listen Together without duplicating protocol logic.
     val partySyncHolder = remember { arrayOfNulls<DesktopPartySync>(1) }
@@ -2382,6 +2383,24 @@ fun BitChordDesktopApp() {
         overlays.settingsPage = DesktopSettingsPage.MAIN
     }
 
+    fun openListenTogether() {
+        if (overlays.nowPlaying) DesktopWindowMode.exit()
+        overlays.nowPlaying = false
+        overlays.listenTogether = true
+    }
+
+    val partySignedIn = remember(youtubeSignedIn, activeAccount, activeProfileId, sessionRevision) {
+        DesktopListenTogether.canJoin()
+    }
+    val queuePartyHeader: @Composable () -> Unit = {
+        DesktopQueueParty(
+            autoplayEnabled = autoplay,
+            signedIn = partySignedIn,
+            actions = partyActions,
+            onOpenSettings = ::openListenTogether,
+        )
+    }
+
     /** The Library's folder rows: the two folders this computer has, and Spotify once connected. */
     val libraryLinks = remember(spotifyCanvasCookie.isNotBlank()) {
         listOfNotNull(
@@ -3351,23 +3370,25 @@ fun BitChordDesktopApp() {
                 trailing = {
                     val current = selectedSong
                     DesktopSidePanelColumn(
-                        panel = overlays.sidePanel.takeIf { current != null },
+                        panel = overlays.sidePanel.takeUnless { it == DesktopSidePanel.LYRICS && current == null },
                         onClose = { overlays.sidePanel = null },
                     ) { which ->
-                        if (current == null) return@DesktopSidePanelColumn
                         when (which) {
-                            DesktopSidePanel.LYRICS -> LyricsSidePanel(
-                                song = current,
-                                isPlaying = playback.isPlaying,
-                                position = playerPosition,
-                                lyrics = sharedLyrics,
-                                lyricsSource = sharedLyricsSource,
-                                lyricsProviderStates = providerStates,
-                                onSelectLyricsProvider = { source -> lyricsOnly = source.label },
-                                lyricsUnavailable = sharedLyricsUnavailable,
-                                onSeek = ::seekPlayer,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                            DesktopSidePanel.LYRICS -> {
+                                val song = current ?: return@DesktopSidePanelColumn
+                                LyricsSidePanel(
+                                    song = song,
+                                    isPlaying = playback.isPlaying,
+                                    position = playerPosition,
+                                    lyrics = sharedLyrics,
+                                    lyricsSource = sharedLyricsSource,
+                                    lyricsProviderStates = providerStates,
+                                    onSelectLyricsProvider = { source -> lyricsOnly = source.label },
+                                    lyricsUnavailable = sharedLyricsUnavailable,
+                                    onSeek = ::seekPlayer,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                             DesktopSidePanel.QUEUE -> QueueSidePanel(
                                 queue = liveQueue.songs,
                                 queueIndex = liveQueue.index,
@@ -3377,6 +3398,7 @@ fun BitChordDesktopApp() {
                                 onMove = ::moveInQueue,
                                 onClear = ::clearQueue,
                                 modifier = Modifier.fillMaxSize(),
+                                headerContent = queuePartyHeader,
                             )
                         }
                     }
@@ -3489,10 +3511,8 @@ fun BitChordDesktopApp() {
                                     openAlbum(id)
                                 }
                             },
-                            onListenTogether = {
-                                overlays.nowPlaying = false
-                                overlays.listenTogether = true
-                            },
+                            onListenTogether = ::openListenTogether,
+                            queueHeaderContent = queuePartyHeader,
                             lyrics = sharedLyrics,
                             lyricsSource = sharedLyricsSource,
                             lyricsProviderStates = providerStates,
@@ -3759,6 +3779,7 @@ fun BitChordDesktopApp() {
                     if (overlays.listenTogether) {
                         DesktopListenTogetherDialog(
                             autoplayEnabled = autoplay,
+                            actions = partyActions,
                             onDismiss = { overlays.listenTogether = false },
                         )
                     }
@@ -4032,6 +4053,7 @@ fun BitChordDesktopApp() {
                                 DesktopSettingsPage.AUDIO_OUTPUT -> DesktopAudioOutputDialog(onDismiss = ::goBack)
                                 DesktopSettingsPage.LISTEN_TOGETHER -> DesktopListenTogetherDialog(
                                     autoplayEnabled = autoplay,
+                                    actions = partyActions,
                                     onDismiss = ::goBack,
                                 )
                                 DesktopSettingsPage.LYRICS_SOURCES -> DesktopLyricsSourcesDialog(

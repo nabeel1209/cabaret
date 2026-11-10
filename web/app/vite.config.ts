@@ -40,9 +40,10 @@ export default defineConfig(({ command, mode }) => {
     worker: { format: 'es' },
     server: {
       // The extension's externally_connectable and DNR rules name this origin
-      // exactly, so the port must not drift to 5174 when 5173 is busy.
-      port: 5173,
+      // exactly, so the port must not change when 8011 is busy.
+      port: 8011,
       strictPort: true,
+      allowedHosts: ['music.beel.my.id'],
     },
   };
 });
