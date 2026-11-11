@@ -38,8 +38,6 @@ async function playerRequestToken(yt: Innertube, client: PlayerClientName): Prom
 
 /** StreamResolver: how many clients are worth trying for one track. */
 export const CLIENT_ATTEMPTS = 3;
-/** InnerTubeXResolver.EXCLUDE_MS: a client that refused a track sits out for this long. */
-const EXCLUDE_MS = 10 * 60_000;
 /** StreamResolver.UNPLAYABLE_TTL_MS: a settled "no" isn't asked again for this long. */
 const UNPLAYABLE_TTL_MS = 10 * 60_000;
 const MAX_REMEMBERED = 64;
@@ -75,10 +73,9 @@ export interface ResolvedPlayer {
 
 // ---- Verdicts and exclusions ----------------------------------------------------
 
-// Verdicts and exclusions are kept per identity: what YouTube refuses a
+// Verdicts are kept per identity: what YouTube refuses a
 // visitor it may serve the signed-in user, and the other way round.
 const unplayable = new Map<string, { reason: string; at: number; ageGated: boolean }>();
-const excluded = new Map<string, Map<PlayerClientName, number>>();
 
 const keyOf = (videoId: string, signed: boolean) => (signed ? `${videoId}#signed` : videoId);
 
@@ -101,19 +98,6 @@ function rememberUnplayable(videoId: string, signed: boolean, reason: string, ag
   trackLog.w(`not playable${signed ? ' signed in' : ''}: ${reason}; not asking again for 10 minutes`, videoId);
 }
 
-/** Records that [client] failed [videoId], so the next walk skips it for a while. */
-export function excludeClient(videoId: string, client: PlayerClientName, why: string, signed = false) {
-  trackLog.w(`${client}${signed ? ' (signed in)' : ''} refused: ${why}; skipping it for this track`, videoId);
-  const key = keyOf(videoId, signed);
-  let entries = excluded.get(key);
-  if (!entries) {
-    if (excluded.size > MAX_REMEMBERED) excluded.clear();
-    entries = new Map();
-    excluded.set(key, entries);
-  }
-  entries.set(client, Date.now() + EXCLUDE_MS);
-}
-
 /** Debug override (Debug page): localStorage "bitchord:debug:clients" = "YTMUSIC,WEB". */
 export const DEBUG_CLIENTS_KEY = 'bitchord:debug:clients';
 
@@ -133,19 +117,9 @@ function clientOrder(): readonly PlayerClientName[] {
  */
 const SIGNED_ORDER: readonly PlayerClientName[] = ['YTMUSIC', 'WEB', 'VISIONOS'];
 
-export function clientsFor(videoId: string, signed = false): PlayerClientName[] {
-  const entries = excluded.get(keyOf(videoId, signed));
-  const now = Date.now();
-  return (signed ? SIGNED_ORDER : clientOrder()).filter((client) => {
-    const until = entries?.get(client);
-    return until === undefined || until <= now;
-  });
-}
-
 /** Signing in or out changes what YouTube will serve; old verdicts don't apply (StreamResolver.onSessionChanged). */
 export function onSessionChanged() {
   unplayable.clear();
-  excluded.clear();
 }
 
 // ---- The player request ------------------------------------------------------
@@ -203,25 +177,28 @@ function permanentReason(status: string | undefined, reason: string | undefined,
  * client refuses for a reason that is about the track, the verdict is
  * remembered so retries above this layer are answered without a request.
  *
- * @param skip clients the caller has already seen fail at the streaming stage.
+ * @param tried clients already tried during this load or its stream recovery.
  * @param signed [yt] is the signed-in instance (getSignedInnertube).
  */
 export async function resolvePlayer(
   yt: Innertube,
   videoId: string,
-  skip: ReadonlySet<PlayerClientName> = new Set(),
+  tried: Set<PlayerClientName> = new Set(),
   signed = false,
 ): Promise<ResolvedPlayer> {
   const known = knownVerdict(videoId, signed);
   if (known) throw new UnplayableError(known.reason, known.ageGated);
 
   const { Utils, YT } = await import('youtubei.js/web');
-  const candidates = clientsFor(videoId, signed).filter((c) => !skip.has(c)).slice(0, CLIENT_ATTEMPTS);
+  const order = signed ? SIGNED_ORDER : clientOrder();
+  const candidates = order.filter((client) => !tried.has(client));
   let lastReason = 'No YouTube client would play this track';
   let permanent: string | null = null;
+  let permanentCount = 0;
   let ageGated = false;
 
   for (const client of candidates) {
+    tried.add(client);
     const started = performance.now();
     try {
       const response = await playerRequest(yt, videoId, client);
@@ -239,17 +216,18 @@ export async function resolvePlayer(
       const verdict = permanentReason(status, reason, signed);
       if (verdict) {
         permanent = verdict;
+        permanentCount++;
         ageGated ||= AGE_GATE.test(reason.toLowerCase());
       }
-      excludeClient(videoId, client, `${status}: ${reason} (${ms}ms)`, signed);
+      trackLog.w(`${client} refused: ${status}: ${reason} (${ms}ms)`, videoId);
     } catch (error) {
       lastReason = String(error);
-      excludeClient(videoId, client, `request failed: ${String(error)}`, signed);
+      trackLog.w(`${client} request failed: ${lastReason}`, videoId);
     }
   }
 
-  if (permanent) {
-    rememberUnplayable(videoId, signed, permanent, ageGated);
+  if (permanent && (ageGated || permanentCount === order.length)) {
+    if (permanentCount === order.length) rememberUnplayable(videoId, signed, permanent, ageGated);
     throw new UnplayableError(permanent, ageGated);
   }
   throw new Error(lastReason);

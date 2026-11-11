@@ -9,7 +9,6 @@ import { getInnertube, getSignedInnertube } from './innertube';
 import {
   CLIENT_ATTEMPTS,
   usesWebPo,
-  excludeClient,
   playerRequest,
   resolvePlayer,
   UnplayableError,
@@ -85,11 +84,12 @@ const FIRST_AUDIO_TIMEOUT_MS = 15_000;
 export class YouTubeEngine {
   readonly audio: HTMLAudioElement;
   private player: shaka.Player | null = null;
+  private attaching: Promise<shaka.Player> | null = null;
   private adapter: SabrStreamingAdapter | null = null;
   private yt: Innertube | null = null;
   private generation = 0;
   private loading = false;
-  private current: { videoId: string; client: PlayerClientName; signed: boolean } | null = null;
+  private current: { videoId: string; signed: boolean; tried: Set<PlayerClientName> } | null = null;
   /** The response the playing track streams from, when it has direct URLs; the video picture comes from it too. */
   private direct: ResolvedPlayer | null = null;
   private preferredCodecs: string[];
@@ -107,8 +107,13 @@ export class YouTubeEngine {
     this.preferredCodecs = opus ? ['opus', 'mp4a'] : ['mp4a'];
   }
 
-  private async ensurePlayer(): Promise<shaka.Player> {
-    if (this.player) return this.player;
+  private ensurePlayer(): Promise<shaka.Player> {
+    if (this.player) return Promise.resolve(this.player);
+    this.attaching ??= this.attachPlayer().finally(() => { this.attaching = null; });
+    return this.attaching;
+  }
+
+  private async attachPlayer(): Promise<shaka.Player> {
     shaka.polyfill.installAll();
     if (!shaka.Player.isBrowserSupported()) throw new Error('This browser can’t play YouTube streams (no Media Source Extensions)');
     const player = new shaka.Player();
@@ -156,48 +161,63 @@ export class YouTubeEngine {
    * actually flowing; rejects with [UnplayableError] for a settled "no",
    * [SupersededError] if another load replaced this one.
    */
-  async load(videoId: string, { startSec = 0, autoplay = true } = {}): Promise<LoadedTrack> {
+  async load(
+    videoId: string,
+    { startSec = 0, autoplay = true, recovery }: {
+      startSec?: number;
+      autoplay?: boolean;
+      recovery?: { signed: boolean; tried: Set<PlayerClientName> };
+    } = {},
+  ): Promise<LoadedTrack> {
     const generation = ++this.generation;
     this.loading = true;
+    this.current = null;
+    this.audio.pause();
     const started = performance.now();
     trackLog.i(`loading at ${startSec.toFixed(1)}s`, videoId);
     try {
       const player = await this.ensurePlayer();
       this.yt ??= await timed('InnerTube session', videoId, getInnertube);
+      this.checkCurrent(generation);
       void botguard.init().catch((error: unknown) => trackLog.w(`BotGuard init failed: ${String(error)}`, videoId));
 
-      const skip = new Set<PlayerClientName>();
+      const tried = recovery?.tried ?? new Set<PlayerClientName>();
       let lastError: unknown = null;
-      let yt = this.yt;
-      let signed = false;
+      let signed = recovery?.signed ?? false;
+      let yt = signed ? await timed('signed-in InnerTube session', videoId, getSignedInnertube) : this.yt;
       for (let attempt = 0; attempt < CLIENT_ATTEMPTS; attempt++) {
         let resolved: ResolvedPlayer;
         try {
-          resolved = await timed('player request', videoId, () => resolvePlayer(yt, videoId, skip, signed));
+          resolved = await timed('player request', videoId, () => resolvePlayer(yt, videoId, tried, signed));
         } catch (error) {
+          this.checkCurrent(generation);
           // An age gate is a verdict on the visitor, not the track: ask again
           // as the signed-in user, through the extension (prompt §5.3).
-          if (!(error instanceof UnplayableError && error.ageGated) || signed || !ytAuthSnapshot().signedIn) throw error;
+          if (!(error instanceof UnplayableError && error.ageGated) || signed || !ytAuthSnapshot().signedIn) {
+            throw error instanceof UnplayableError ? error : lastError ?? error;
+          }
           trackLog.i('age-restricted; asking again signed in', videoId);
           yt = await timed('signed-in InnerTube session', videoId, getSignedInnertube);
           signed = true;
-          skip.clear();
+          tried.clear();
           attempt = -1;
           continue;
         }
         this.checkCurrent(generation);
         try {
           const track = await this.startStream(player, resolved, startSec, autoplay, generation);
+          this.checkCurrent(generation);
+          this.current = { videoId, signed, tried };
           trackLog.i(
             `playing via ${track.client}, ${track.format}, first audio after ${Math.round(performance.now() - started)}ms`,
             videoId,
           );
           return track;
         } catch (error) {
+          this.checkCurrent(generation);
           if (error instanceof SupersededError) throw error;
           lastError = error;
-          skip.add(resolved.client);
-          excludeClient(videoId, resolved.client, `streaming failed: ${describe(error)}`, resolved.signed);
+          trackLog.w(`${resolved.client} streaming failed: ${describe(error)}`, videoId);
         }
       }
       throw lastError instanceof Error ? lastError : new Error('No YouTube client could stream this track');
@@ -222,15 +242,15 @@ export class YouTubeEngine {
     autoplay: boolean,
     generation: number,
   ): Promise<LoadedTrack> {
-    const { videoId, client, info, signed } = resolved;
+    const { videoId, client, info } = resolved;
     await player.unload();
+    this.checkCurrent(generation);
     this.adapter?.dispose();
     this.adapter = null;
-    this.current = { videoId, client, signed };
     this.direct = null;
 
     const direct = hasDirectAudio(info);
-    const manifest = direct ? await this.directManifest(resolved) : await this.sabrManifest(player, resolved);
+    const manifest = direct ? await this.directManifest(resolved) : await this.sabrManifest(player, resolved, generation);
     this.checkCurrent(generation);
     const mode = direct ? 'direct' : 'SABR';
 
@@ -336,7 +356,7 @@ export class YouTubeEngine {
   }
 
   /** The SABR session: googlevideo's adapter in front of Shaka (Kira, googlevideo's example). */
-  private async sabrManifest(player: shaka.Player, { videoId, client, info, yt }: ResolvedPlayer): Promise<string> {
+  private async sabrManifest(player: shaka.Player, { videoId, client, info, yt }: ResolvedPlayer, generation: number): Promise<string> {
     const streaming = info.streaming_data!;
     const sessionClient = yt.session.context.client;
     // Kira and googlevideo's example describe the session's own client here.
@@ -378,6 +398,7 @@ export class YouTubeEngine {
       );
     });
 
+    this.checkCurrent(generation);
     adapter.attach(player);
     this.adapter = adapter;
 
@@ -452,10 +473,9 @@ export class YouTubeEngine {
     if (this.loading || !current || error.severity !== shaka.util.Error.Severity.CRITICAL) return;
     // Recover once per track and client; later errors from the same stream are echoes.
     this.current = null;
-    excludeClient(current.videoId, current.client, `stream error ${error.code}`, current.signed);
     const resumeAt = this.audio.currentTime;
     const wasPlaying = !this.audio.paused;
-    this.load(current.videoId, { startSec: resumeAt, autoplay: wasPlaying })
+    this.load(current.videoId, { startSec: resumeAt, autoplay: wasPlaying, recovery: current })
       .then((track) => this.onRecovered(track))
       .catch((failure: unknown) => {
         if (failure instanceof SupersededError) return;
@@ -466,11 +486,12 @@ export class YouTubeEngine {
 
   async stop(): Promise<void> {
     this.generation++;
+    this.loading = false;
     this.current = null;
     this.direct = null;
-    await this.player?.unload();
     this.adapter?.dispose();
     this.adapter = null;
+    await this.player?.unload();
   }
 }
 
