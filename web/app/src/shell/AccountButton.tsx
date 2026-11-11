@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronsUpDown } from 'lucide-react';
+import { ArrowUpRight, ChevronsUpDown, Link2, RefreshCw, UserRound } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
 import { useRefreshYtAuth, useSelectChannel, useSetConnected, useYtAuth } from '@/extension/useYtAuth';
@@ -7,7 +7,8 @@ const SIGN_IN_URL = 'https://accounts.google.com/ServiceLogin?service=youtube&co
 
 // The signed-out pill: Apple's red "Sign In" (report §1, .navigation__native-cta).
 const pill =
-  'self-start rounded-[16px] bg-key px-3.5 py-[5px] type-[600_13px/18px] text-white hover:brightness-[1.08] disabled:opacity-60';
+  'self-start rounded-[16px] bg-key px-3.5 py-[5px] type-[600_13px/18px] text-white hover:brightness-[1.08] focus-visible:brightness-125 disabled:opacity-60 sidebar-collapsed:grid sidebar-collapsed:size-9 sidebar-collapsed:place-items-center sidebar-collapsed:self-center sidebar-collapsed:p-0';
+const compactIcon = 'hidden sidebar-collapsed:block';
 const avatar = 'inline-grid flex-none place-items-center rounded-full bg-quinary object-cover type-[600_11px/1] text-secondary';
 
 function Avatar({ src, name, size }: { src: string | null; name: string; size: number }) {
@@ -41,15 +42,17 @@ export function AccountButton() {
 
   if (!auth.browserSignedIn) {
     return (
-      <a className={pill} href={SIGN_IN_URL} target="_blank" rel="noreferrer">
-        Sign In
+      <a className={pill} href={SIGN_IN_URL} target="_blank" rel="noreferrer" data-tooltip="Sign In">
+        <UserRound size={17} className={compactIcon} aria-hidden="true" />
+        <span className="sidebar-collapsed:sr-only">Sign In</span>
       </a>
     );
   }
   if (!auth.connected) {
     return (
-      <button className={pill} onClick={() => connect.mutate(true)} disabled={connect.isPending}>
-        Connect YouTube Music
+      <button className={pill} onClick={() => connect.mutate(true)} disabled={connect.isPending} data-tooltip="Connect YouTube Music">
+        <Link2 size={17} className={compactIcon} aria-hidden="true" />
+        <span className="sidebar-collapsed:sr-only">Connect YouTube Music</span>
       </button>
     );
   }
@@ -58,11 +61,12 @@ export function AccountButton() {
     return (
       <button
         className={pill}
-        title={auth.problem ?? undefined}
+        data-tooltip={auth.problem ?? 'Retry YouTube Sign-In'}
         onClick={() => refresh.mutate()}
         disabled={refresh.isPending}
       >
-        {refresh.isPending ? 'Reading account…' : 'Retry YouTube Sign-In'}
+        <RefreshCw size={17} className={compactIcon} aria-hidden="true" />
+        <span className="sidebar-collapsed:sr-only">{refresh.isPending ? 'Reading account…' : 'Retry YouTube Sign-In'}</span>
       </button>
     );
   }
@@ -73,14 +77,15 @@ export function AccountButton() {
     <>
       <button
         // Signed in: a 24px avatar and the name, opening the account menu.
-        className="flex w-full min-w-0 items-center gap-2 rounded-nav px-1 py-1.5 text-start type-body-reduced text-primary hover:bg-quinary aria-expanded:bg-quinary"
+        className="flex w-full min-w-0 items-center gap-2 rounded-nav px-1 py-1.5 text-start type-body-reduced text-primary hover:bg-quinary focus-visible:bg-quinary aria-expanded:bg-quinary sidebar-collapsed:justify-center"
         aria-haspopup="menu"
         aria-expanded={anchor !== null}
+        data-tooltip={active.name}
         onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
       >
         <Avatar src={active.avatarUrl} name={active.name} size={24} />
-        <span className="min-w-0 flex-1 truncate">{active.name}</span>
-        {multiple && <ChevronsUpDown size={14} strokeWidth={2} className="flex-none text-secondary" />}
+        <span className="min-w-0 flex-1 truncate sidebar-collapsed:sr-only">{active.name}</span>
+        {multiple && <ChevronsUpDown size={14} strokeWidth={2} className="flex-none text-secondary sidebar-collapsed:hidden" />}
       </button>
       {anchor && (
         <Menu anchor={anchor} placement="above-start" onClose={close} label="Account">

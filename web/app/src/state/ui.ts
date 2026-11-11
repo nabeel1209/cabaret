@@ -10,6 +10,8 @@ interface UiState {
   /** The full-screen player: artwork, controls and lyrics over the artwork's mesh (report §7). */
   fullScreen: boolean;
   setFullScreen: (open: boolean) => void;
+  sidebarCollapsed: boolean;
+  toggleSidebar: () => void;
   /** The sidebar as a drawer, below 484px where it's otherwise hidden. */
   drawerOpen: boolean;
   setDrawerOpen: (open: boolean) => void;
@@ -19,6 +21,15 @@ interface UiState {
 }
 
 const BANNER_KEY = 'bitchord:install-banner-dismissed';
+const SIDEBAR_KEY = 'bitchord:sidebar-collapsed';
+
+function readSidebarPreference(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 export const useUi = create<UiState>()((set) => ({
   sidePanel: null,
@@ -26,6 +37,16 @@ export const useUi = create<UiState>()((set) => ({
   closeSidePanel: () => set({ sidePanel: null }),
   fullScreen: false,
   setFullScreen: (fullScreen) => set({ fullScreen }),
+  sidebarCollapsed: readSidebarPreference(),
+  toggleSidebar: () => set(({ sidebarCollapsed }) => {
+    const collapsed = !sidebarCollapsed;
+    try {
+      localStorage.setItem(SIDEBAR_KEY, collapsed ? '1' : '0');
+    } catch {
+      // The sidebar still works when the browser blocks storage.
+    }
+    return { sidebarCollapsed: collapsed };
+  }),
   drawerOpen: false,
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
   installBannerDismissed: sessionStorage.getItem(BANNER_KEY) === '1',

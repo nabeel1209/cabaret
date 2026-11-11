@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
-import { Users } from 'lucide-react';
+import { Settings, Users } from 'lucide-react';
 import { useId, useState } from 'react';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { useSignedIn } from '@/data/music/queries';
@@ -27,11 +27,17 @@ export function QueueParty() {
   const error = membership.error ? messageOf(membership.error) : sessionError;
 
   return (
-    <section aria-label="Listen Together" className="mx-5 mb-3 flex-none space-y-2 rounded-row bg-quinary p-3">
+    <section aria-label="Listen Together" className="mx-5 mb-3 flex-none space-y-2 rounded-nav bg-quinary p-3">
       <div className="flex items-center justify-between gap-2">
         <h4 className="flex items-center gap-2 type-callout-emphasized"><Users size={16} aria-hidden="true" /> Listen Together</h4>
-        <PrefetchLink to="/settings/listen-together" className="type-callout text-key hover:underline" onClick={closeQueue} aria-label="Listen Together settings">
-          Settings
+        <PrefetchLink
+          to="/settings/listen-together"
+          className="grid size-7 shrink-0 place-items-center rounded-[6px] text-secondary hover:bg-quaternary hover:text-primary focus-visible:bg-quaternary focus-visible:text-primary"
+          onClick={closeQueue}
+          aria-label="Listen Together settings"
+          title="Listen Together settings"
+        >
+          <Settings size={16} aria-hidden="true" />
         </PrefetchLink>
       </div>
       {code ? <QueuePartyRoom key={code} code={code} membership={membership} /> : <QueuePartyLanding membership={membership} />}

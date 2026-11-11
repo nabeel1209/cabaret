@@ -42,7 +42,8 @@ export function AppShell() {
   const bannerDismissed = useUi((s) => s.installBannerDismissed);
   const dismissBanner = useUi((s) => s.dismissInstallBanner);
   const fullScreen = useUi((s) => s.fullScreen);
-  const queueOpen = useUi((s) => s.sidePanel === 'up-next' && !s.fullScreen);
+  const sidebarCollapsed = useUi((s) => s.sidebarCollapsed);
+  const sidePanelOpen = useUi((s) => s.sidePanel !== null && !s.fullScreen);
 
   let banner = null;
   if (mobile) {
@@ -77,15 +78,16 @@ export function AppShell() {
       {/* The side panel slides in from beyond the right edge; never let it scroll the page. */}
       <div
         id="app-surface"
-        className="relative min-h-0 overflow-hidden bg-[color:var(--page-tint,var(--pageBG))] transition-colors duration-(--duration-panel) ease-in"
+        data-sidebar-collapsed={sidebarCollapsed || undefined}
+        className="relative min-h-0 overflow-hidden bg-[color:var(--page-tint,var(--pageBG))] transition-colors duration-(--duration-panel) ease-in sm:data-[sidebar-collapsed]:[--web-navigation-width:72px]"
       >
         <Sidebar />
         <MobileTopBar />
-        {/* On wide windows the queue gets its own column beside the scrolling page. */}
+        {/* On wide windows the side panel gets its own column beside the scrolling page. */}
         <main
           id="scrollable-page"
-          data-queue-open={queueOpen || undefined}
-          className="absolute inset-0 overflow-x-hidden overflow-y-auto pl-(--web-navigation-width) transition-[right] duration-(--duration-panel) ease-(--ease-out-panel) [scrollbar-gutter:stable] min-[1180px]:data-queue-open:right-(--side-panel-width) max-sm:pt-(--mobile-top-bar-height) max-sm:pl-0"
+          data-side-panel-open={sidePanelOpen || undefined}
+          className="absolute inset-0 overflow-x-hidden overflow-y-auto pl-(--web-navigation-width) transition-[right,padding-left] duration-(--duration-panel) ease-panel [scrollbar-gutter:stable] min-[1180px]:data-side-panel-open:right-(--side-panel-width) max-sm:pt-(--mobile-top-bar-height) max-sm:pl-0"
         >
           {/* Clears the floating pill: its height, its offset, and some air. */}
           <div className="min-h-full pb-[calc(var(--player-pill-height)+var(--player-bottom-offset)+40px)]">

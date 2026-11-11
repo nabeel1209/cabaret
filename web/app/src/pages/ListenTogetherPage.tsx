@@ -23,7 +23,8 @@ import { settingsUi } from './settingsStyles';
 
 const lede = 'mx-4 mb-4 type-body-tall text-secondary';
 const error = 'mx-4 mt-3 type-callout text-red';
-const primary = 'flex-none rounded-pill bg-key-bg px-4 py-1.5 type-body-emphasized text-white disabled:opacity-45';
+const partyAction = 'flex-none rounded-pill bg-key text-page enabled:hover:bg-key-rollover focus-visible:bg-key-rollover disabled:opacity-45';
+const rowAction = `${partyAction} px-4 py-1.5 type-body-emphasized`;
 // The code, large, as the phone shows it.
 const invite = 'flex flex-col items-center gap-2.5 rounded-[10px] bg-quinary px-4 py-7 text-center';
 const inviteCode = 'type-[700_40px/48px] tracking-[0.18em]';
@@ -90,7 +91,7 @@ function StartOrJoin({ signedIn, membership }: { signedIn: boolean; membership: 
             <span>Start a Party</span>
             <span className={settingsUi.rowDetail}>Whatever you’re playing comes with you.</span>
           </span>
-          <button className={primary} disabled={!signedIn || membership.busy} onClick={() => membership.submit({ type: 'start', autoplayEnabled: autoplay })}>
+          <button className={rowAction} disabled={!signedIn || membership.busy} onClick={() => membership.submit({ type: 'start', autoplayEnabled: autoplay })}>
             {membership.busy ? 'Please wait…' : 'Start'}
           </button>
         </div>
@@ -112,7 +113,7 @@ function StartOrJoin({ signedIn, membership }: { signedIn: boolean; membership: 
               aria-label="Party code"
               onChange={(e) => setCode(e.currentTarget.value.toUpperCase())}
             />
-            <button className={primary} type="submit" disabled={!cleanCode(code)}>
+            <button className={rowAction} type="submit" disabled={!cleanCode(code)}>
               Join
             </button>
           </span>
@@ -170,7 +171,7 @@ function InviteCard({ code, server, signedIn, membership }: { code: string; serv
       )}
       {!signedIn && <SignInFirst />}
       <button
-        className="mt-1.5 flex-none rounded-pill bg-key-bg px-7 py-2.5 type-title-3-emphasized text-white disabled:opacity-45"
+        className={`${partyAction} mt-1.5 px-7 py-2.5 type-title-3-emphasized`}
         disabled={!signedIn || membership.busy || data?.isFull || preview.isError}
         onClick={() => membership.submit({ type: 'join', code, server })}
       >
