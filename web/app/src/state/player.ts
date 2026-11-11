@@ -349,7 +349,6 @@ function automixHandoff() {
   usePlayer.setState((s) => ({ queue: plan.queue, index: plan.index, deck: s.deck + 1, status: 'playing' }));
   applyTrack(loaded.track, entry.track);
   afterTrackStarted();
-  intent();
 }
 
 /** Starts or stops the mix loop to match the setting; the first start builds the graph. */
@@ -388,27 +387,30 @@ function hintOf(track: Track): NowPlaying {
 
 // ---- Listen Together's two doors (playback/PartySync.kt) ----------------------------
 //
-// Every user action reports an intent through [partyHooks]; that is how the
-// party hears about it. What the party does to this player goes through
+// Shared actions go through [partyHooks]. What the party does to this player goes through
 // [partyPlayer] instead, which reports nothing, so a correction can never
 // come back around as a control.
 
 export interface PartyHooks {
-  /** The user did something to playback, or the queue moved on by itself. */
-  onIntent(): void;
-  /** True when a resume must wait for the party's scheduled start (partySync starts it). */
-  shouldDeferPlay(): boolean;
-  /** A listener in a host-locked party: play/pause is theirs alone. True when handled. */
-  onLockedTransport(playing: boolean): boolean;
+  togglePlay(resuming: boolean, retry: boolean): void;
+  seek(seconds: number): void;
   /** In a party, AutoPlay is the party's: one elected member tops up the shared queue. */
   inParty(): boolean;
+  startQueue(queue: QueueEntry[], index: number): void;
+  playTrack(track: Track): void;
+  queueAdd(tracks: Track[], playNext: boolean): void;
+  step(direction: 'next' | 'previous'): void;
+  jumpTo(index: number): void;
+  removeAt(index: number): void;
+  move(from: number, to: number): void;
+  clear(): void;
+  onEnded(): void;
 }
 
 let partyHooks: PartyHooks | null = null;
 export function setPartyHooks(hooks: PartyHooks | null): void {
   partyHooks = hooks;
 }
-const intent = () => partyHooks?.onIntent();
 
 // ---- Store ------------------------------------------------------------------------
 
@@ -431,6 +433,12 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   playTracks(tracks, startIndex, source) {
     if (!tracks.length) return;
     const { queue, index, shuffle } = get();
+    if (partyHooks?.inParty()) {
+      const built = buildContextQueue([], -1, tracks, startIndex, source);
+      if (shuffle) partyHooks.startQueue(shuffledStartingOrder(built.timeline, built.startIndex), 0);
+      else partyHooks.startQueue(built.timeline, built.startIndex);
+      return;
+    }
     const built = buildContextQueue(queue, index, tracks, startIndex, source);
     if (shuffle) {
       canonical = positions(built.timeline);
@@ -441,15 +449,14 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
       set({ queue: built.timeline });
       void startAt(built.startIndex);
     }
-    intent();
   },
 
   playTrack(track, source) {
+    if (partyHooks?.inParty()) return partyHooks.playTrack(track);
     const { queue, index } = get();
     canonical = null;
     set({ queue: buildOneOffQueue(queue, index, track, source) });
     void startAt(0);
-    intent();
   },
 
   async playVideo(videoId, hint = {}) {
@@ -470,62 +477,63 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   },
 
   playNext(tracks, source = null) {
+    if (partyHooks?.inParty()) return partyHooks.queueAdd(tracks, true);
     insertUser(tracks, source, true);
-    intent();
   },
 
   addToQueue(tracks, source = null) {
+    if (partyHooks?.inParty()) return partyHooks.queueAdd(tracks, false);
     insertUser(tracks, source, false);
-    intent();
   },
 
   jumpTo(target) {
+    if (partyHooks?.inParty()) return partyHooks.jumpTo(target);
     const { queue, index } = get();
     if (target === index) return;
     const jumped = applyJump(queue, index, target);
     if (!jumped) return;
     set({ queue: jumped.timeline });
     void startAt(jumped.index);
-    intent();
   },
 
   removeAt(at) {
+    if (partyHooks?.inParty()) return partyHooks.removeAt(at);
     const { queue, index } = get();
     if (at === index || at < 0 || at >= queue.length) return;
     set({ queue: queue.filter((_, i) => i !== at), index: at < index ? index - 1 : index });
     void refillAutoplay();
-    intent();
   },
 
   move(from, to) {
+    if (partyHooks?.inParty()) return partyHooks.move(from, to);
     const { queue, index } = get();
     if (from <= index || to <= index || from >= queue.length || to >= queue.length || from === to) return;
     const next = [...queue];
     const [entry] = next.splice(from, 1);
     next.splice(to, 0, entry!);
     set({ queue: next });
-    intent();
   },
 
   clearUpNext() {
+    if (partyHooks?.inParty()) return partyHooks.clear();
     const { queue, index } = get();
     const drop = new Set(upcomingUserQueueIndices(queue.map((e) => e.tier), index));
     set({ queue: queue.filter((_, i) => !drop.has(i)) });
-    intent();
   },
 
   next() {
-    void advance(false).then(intent);
+    if (partyHooks?.inParty()) return partyHooks.step('next');
+    void advance(false);
   },
 
   previous() {
+    if (partyHooks?.inParty()) return partyHooks.step('previous');
     const { index, queue, repeat } = get();
     const audio = getAudio();
     if (audio && audio.currentTime > BACK_RESTARTS_AFTER_SEC) return get().seek(0);
     if (index > 0) void startAt(index - 1);
     else if (repeat === 'all' && queue.length > 1) void startAt(queue.length - 1);
     else return get().seek(0);
-    intent();
   },
 
   togglePlay() {
@@ -537,28 +545,25 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     const resuming = !audio || audio.paused || status === 'error';
     // A routed graph left suspended (no gesture when it was built) would play silence.
     if (resuming) void graph?.ctx.resume();
-    // A listener in a party the host has locked: the press moves this device alone.
-    if (partyHooks?.onLockedTransport(resuming)) return;
+    if (partyHooks?.inParty()) return partyHooks.togglePlay(resuming, status === 'error');
     if (!audio || status === 'error') {
       // A stopped or failed track starts again from where it was.
       void startAt(index, { startSec: audio?.currentTime ?? 0 });
     } else if (audio.paused) {
-      // In a party, a resume waits for the instant the server schedules for everyone.
-      if (!partyHooks?.shouldDeferPlay()) void audio.play().catch((e: unknown) => trackLog.w(`play() refused: ${String(e)}`));
+      void audio.play().catch((e: unknown) => trackLog.w(`play() refused: ${String(e)}`));
     } else {
       cancelCrossfade();
       audio.pause();
     }
-    intent();
   },
 
   seek(seconds) {
+    if (partyHooks?.inParty()) return partyHooks.seek(seconds);
     const audio = getAudio();
     if (!audio) return;
     cancelCrossfade();
     audio.currentTime = Math.max(0, Math.min(seconds, audio.duration || seconds));
     updatePositionState();
-    intent();
   },
 
   toggleShuffle() {
@@ -757,6 +762,7 @@ async function advance(auto: boolean): Promise<void> {
 
 /** Once a track is under way: prune hand-queued tracks already played, and top up AutoPlay. */
 function afterTrackStarted() {
+  if (partyHooks?.inParty()) return;
   const { queue, index } = usePlayer.getState();
   const played = new Set(playedUserQueueIndices(queue.map((e) => e.tier), index));
   if (played.size) {
@@ -898,7 +904,7 @@ function cancelCrossfade() {
 /** Called as the track in front plays: within the crossfade length of its end, start the next one underneath. */
 function maybeCrossfade() {
   const state = usePlayer.getState();
-  if (!decks || fade || state.automix || !state.crossfadeSec || state.status !== 'playing') return;
+  if (!decks || fade || state.automix || !state.crossfadeSec || state.status !== 'playing' || partyHooks?.inParty()) return;
   const front = decks[active]!;
   const remaining = front.audio.duration - front.audio.currentTime;
   if (!Number.isFinite(remaining) || remaining > state.crossfadeSec || remaining < 1) return;
@@ -1000,7 +1006,7 @@ function bindElement(deck: Deck, n: number) {
   };
   element.addEventListener('playing', () => set('playing'));
   element.addEventListener('pause', () => {
-    if (!element.ended) set('paused');
+    if (!element.ended && usePlayer.getState().status !== 'loading') set('paused');
   });
   element.addEventListener('waiting', () => set('buffering'));
   element.addEventListener('ended', () => {
@@ -1013,8 +1019,11 @@ function bindElement(deck: Deck, n: number) {
     if (fade?.pending) cancelCrossfade();
     // AutoMix's outgoing track ran out before the blend's midpoint (a stall): the incoming one is already playing.
     if (graph?.dj.forceHandoff()) return;
-    // The queue moving on by itself is the user's intent, as far as a party is concerned.
-    void advance(true).then(intent);
+    if (partyHooks?.inParty()) {
+      set('paused');
+      partyHooks.onEnded();
+    }
+    else void advance(true);
   });
   element.addEventListener('timeupdate', () => {
     if (!inFront()) return;
@@ -1120,10 +1129,38 @@ export const partyPlayer = {
     audio.currentTime = Math.max(0, seconds);
     updatePositionState();
   },
-  /** Replaces everything after the playing track; the playing track is left alone. */
-  setUpcoming(tracks: Track[], tiers: ('user' | 'autoplay')[]): void {
-    const { queue, index } = usePlayer.getState();
-    if (index < 0) return;
-    usePlayer.setState({ queue: [...queue.slice(0, index + 1), ...tracks.map((t, i) => asEntry(t, tiers[i] ?? 'user', PARTY_SOURCE))] });
+  setQueue(tracks: Track[], tiers: ('user' | 'autoplay')[], index: number): void {
+    const state = usePlayer.getState();
+    if (state.index === index && state.queue.length === tracks.length &&
+        state.queue.every((entry, i) => entry.track.videoId === tracks[i]!.videoId && entry.tier === tiers[i])) return;
+    const known = new Map<string, QueueEntry[]>();
+    for (const entry of state.queue) {
+      const copies = known.get(entry.track.videoId) ?? [];
+      copies.push(entry);
+      known.set(entry.track.videoId, copies);
+    }
+    const queue = tracks.map((track, i) => {
+      const entry = known.get(track.videoId)?.shift();
+      const tier = tiers[i] ?? 'user';
+      return entry ? { ...entry, tier } : asEntry(track, tier, PARTY_SOURCE);
+    });
+    if (index < 0) {
+      loadToken++;
+      cancelCrossfade();
+      if (decks) void decks[active]!.engine.stop().catch(() => {});
+      usePlayer.setState({ queue, index, nowPlaying: null, status: 'idle', error: null });
+      updateMediaSession(null);
+    } else {
+      usePlayer.setState({ queue, index });
+    }
+  },
+  cancelMix: cancelCrossfade,
+  restoreQueue(queue: QueueEntry[], index: number, startSec: number, autoplay: boolean): void {
+    if (index < 0) {
+      partyPlayer.setQueue([], [], -1);
+      return;
+    }
+    usePlayer.setState({ queue });
+    void startAt(index, { startSec, autoplay });
   },
 };

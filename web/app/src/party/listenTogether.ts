@@ -41,6 +41,7 @@ export const DEFAULT_SERVER = sanitizeServerUrl(config.partyServerUrl) ?? '';
 export const MAX_UPCOMING = 25;
 const PING_INTERVAL_MS = 15_000;
 const REPORT_INTERVAL_MS = 10_000;
+const DEFAULT_CONTROL_BYTES = 16 * 1024;
 const KICK_BLOCK_MS = 24 * 60 * 60 * 1000;
 const ACTIVITY_LIMIT = 100;
 /** Failed connects in a row before asking the server whether the membership still exists. */
@@ -59,14 +60,14 @@ export interface PartyState {
   /** Held apart from [playback] because it arrives apart; replaced only when it changed. */
   queue: PartyQueue;
   connection: Connection;
+  supportsQueueStart: boolean;
+  maxControlBytes: number;
   /** False until the first round trip; the playhead is a guess until then. */
   clockSynced: boolean;
   roundTripMs: number;
   error: string | null;
   /** The last 100 actions this session. */
   activity: PartyActivity[];
-  /** A resume this device accepted but may not perform yet (partySync owns it). */
-  awaitingStart: boolean;
 }
 
 const IDLE: PartyState = {
@@ -78,11 +79,12 @@ const IDLE: PartyState = {
   playback: EMPTY_PLAYBACK,
   queue: EMPTY_QUEUE,
   connection: 'offline',
+  supportsQueueStart: false,
+  maxControlBytes: DEFAULT_CONTROL_BYTES,
   clockSynced: false,
   roundTripMs: 0,
   error: null,
   activity: [],
-  awaitingStart: false,
 };
 
 export const useParty = create<PartyState>()(() => IDLE);
@@ -339,23 +341,74 @@ function send(frame: Record<string, unknown>): void {
 }
 
 function control(action: string, body: Record<string, unknown> = {}): void {
-  send({ type: 'control', action, ...body });
+  const state = useParty.getState();
+  if (!state.code || controlsLocked(state)) return;
+  const ws = socket;
+  if (state.connection !== 'live' || ws?.readyState !== WebSocket.OPEN) {
+    useParty.setState({ error: 'Connecting to the party. Try again when it’s live.' });
+    return;
+  }
+  const frame = JSON.stringify({ type: 'control', action, ...body });
+  if (new TextEncoder().encode(frame).length > state.maxControlBytes) {
+    useParty.setState({ error: 'This update is too large for the party. Try fewer tracks.' });
+    return;
+  }
+  ws.send(frame);
+}
+
+// Keep the selected track and its neighbors inside the default socket message limit.
+function sendQueue(queue: PartyTrack[], index: number, options: Record<string, unknown> = {}): void {
+  const body = () => ({ queue, queueIndex: index, ...options });
+  const encoder = new TextEncoder();
+  const limit = useParty.getState().maxControlBytes;
+  const oversized = () => encoder.encode(JSON.stringify({ type: 'control', action: 'setQueue', ...body() })).length > limit;
+  if (oversized()) queue = queue.map((track) => ({ ...track, thumbnailUrl: null }));
+  while (oversized() && queue.length > 1) {
+    if (index > 0) {
+      queue = queue.slice(1);
+      index--;
+    } else {
+      queue = queue.slice(0, -1);
+    }
+  }
+  control('setQueue', body());
 }
 
 export const party = {
-  play: (positionMs?: number) => control('play', positionMs !== undefined ? { positionMs: Math.round(positionMs) } : {}),
-  pause: (positionMs?: number) => control('pause', positionMs !== undefined ? { positionMs: Math.round(positionMs) } : {}),
-  seek: (positionMs: number) => control('seek', { positionMs: Math.round(positionMs) }),
-  next: () => control('next'),
+  play: (positionMs?: number, ifPlaybackSeq?: number) =>
+    control('play', { positionMs: positionMs === undefined ? undefined : Math.round(positionMs), ifPlaybackSeq }),
+  pause: (positionMs?: number, ifPlaybackSeq?: number) =>
+    control('pause', { positionMs: positionMs === undefined ? undefined : Math.round(positionMs), ifPlaybackSeq }),
+  seek: (positionMs: number, ifPlaybackSeq?: number) => control('seek', { positionMs: Math.round(positionMs), ifPlaybackSeq }),
+  next: (ifPlaybackSeq?: number, positionMs?: number) =>
+    control('next', { ifPlaybackSeq, positionMs: positionMs === undefined ? undefined : Math.round(positionMs) }),
   previous: () => control('previous'),
-  setTrack: (track: PartyTrack, positionMs = 0, isPlaying = true) =>
-    control('setTrack', { track, positionMs: Math.round(positionMs), isPlaying }),
-  setQueue: (queue: PartyTrack[], index: number) => control('setQueue', { queue, queueIndex: index }),
-  queueAdd: (tracks: PartyTrack[], playNext = false) => control('queueAdd', { tracks, playNext }),
-  queueRemove: (videoId: string) => control('queueRemove', { videoId }),
-  queueClear: () => control('queueClear'),
-  queueMove: (fromIndex: number, toIndex: number, videoId?: string) =>
-    control('queueMove', { fromIndex, toIndex, ...(videoId && { videoId }) }),
+  setTrack: (track: PartyTrack, positionMs = 0, isPlaying = true, queueIndex?: number, ifQueueSeq?: number) =>
+    control('setTrack', { track, positionMs: Math.round(positionMs), isPlaying, queueIndex, ifQueueSeq }),
+  setQueue: (queue: PartyTrack[], index: number, ifQueueSeq?: number, ifPlaybackSeq?: number) =>
+    sendQueue(queue, index, { ifQueueSeq, ifPlaybackSeq }),
+  startQueue: (queue: PartyTrack[], index: number, positionMs = 0, isPlaying = true, ifQueueSeq?: number, ifPlaybackSeq?: number) => {
+    const state = useParty.getState();
+    positionMs = Math.round(positionMs);
+    if (state.supportsQueueStart) {
+      sendQueue(queue, index, { startPlayback: true, positionMs, isPlaying, ifQueueSeq, ifPlaybackSeq });
+    } else {
+      // Older servers need the track first so their queue replacement aligns to it.
+      party.setTrack(queue[index]!, positionMs, isPlaying);
+      sendQueue(queue, index);
+    }
+  },
+  queueAdd: (tracks: PartyTrack[], playNext = false, ifPlaybackSeq?: number) => {
+    const frame = { type: 'control', action: 'queueAdd', tracks, playNext, ifPlaybackSeq };
+    if (new TextEncoder().encode(JSON.stringify(frame)).length > useParty.getState().maxControlBytes) {
+      tracks = tracks.map((track) => ({ ...track, thumbnailUrl: null }));
+    }
+    control('queueAdd', { tracks, playNext, ifPlaybackSeq });
+  },
+  queueRemove: (index: number, ifQueueSeq: number) => control('queueRemove', { index, ifQueueSeq }),
+  queueClear: (ifQueueSeq: number) => control('queueClear', { manualOnly: true, ifQueueSeq }),
+  queueMove: (fromIndex: number, toIndex: number, videoId?: string, ifQueueSeq?: number) =>
+    control('queueMove', { fromIndex, toIndex, videoId, ifQueueSeq }),
   setMaxMembers: (maxMembers: number) => control('setMaxMembers', { maxMembers }),
   kick: (memberId: string) => control('kick', { memberId }),
   setAutoplay: (enabled: boolean) => control('setAutoplay', { enabled }),
@@ -417,32 +470,43 @@ function connect(): void {
     const { code } = useParty.getState();
     if (id !== loopId || !code || !token || !server) return;
     useParty.setState({ connection: 'connecting' });
-    const ws = new WebSocket(`${server.replace(/^http/, 'ws')}/ws/parties/${code}`, ['bitchord.v1', `bitchord.token.${token}`]);
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(`${server.replace(/^http/, 'ws')}/ws/parties/${code}`, ['bitchord.v1', `bitchord.token.${token}`]);
+    } catch {
+      useParty.setState({ connection: 'offline', error: 'Couldn’t open the party connection. Check the server address.' });
+      return;
+    }
     socket = ws;
-    let opened = false;
-    ws.onopen = () => {
-      if (id !== loopId) return;
-      opened = true;
+    let welcomed = false;
+    const handshakeTimeout = setTimeout(() => ws.close(), 10_000);
+    timers.push(handshakeTimeout);
+    ws.onmessage = (event) => {
+      if (id !== loopId || socket !== ws) return;
+      onFrame(String(event.data));
+      if (welcomed || socket !== ws || useParty.getState().connection !== 'live') return;
+      welcomed = true;
+      clearTimeout(handshakeTimeout);
       failures = 0;
       backoff = 1000;
-      useParty.setState({ connection: 'live', error: null });
       // A burst on arrival makes the first seconds accurate, then a trickle keeps up with drift.
       for (let i = 0; i < 4; i++) timers.push(setTimeout(ping, i * 300));
       timers.push(setInterval(ping, PING_INTERVAL_MS) as unknown as ReturnType<typeof setTimeout>);
       timers.push(setInterval(report, REPORT_INTERVAL_MS) as unknown as ReturnType<typeof setTimeout>);
     };
-    ws.onmessage = (event) => {
-      if (id === loopId) onFrame(String(event.data));
-    };
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       if (id !== loopId || socket !== ws) return;
       socket = null;
       clearTimers();
       clock.reset();
-      useParty.setState({ connection: 'connecting', clockSynced: false });
-      if (!opened && ++failures >= CHECK_AFTER_FAILURES) {
+      useParty.setState({
+        connection: 'connecting',
+        clockSynced: false,
+        ...(event.code === 1009 && { error: 'The party server refused a large update. Try fewer tracks.' }),
+      });
+      if (!welcomed && ++failures >= CHECK_AFTER_FAILURES) {
         failures = 0;
-        void checkMembership();
+        void checkMembership(id);
       }
       const wait = backoff / 2 + Math.random() * (backoff + 1);
       backoff = Math.min(backoff * 2, 30_000);
@@ -457,14 +521,17 @@ function connect(): void {
  * the server is asked whether this membership still exists. A party the
  * server has forgotten (a restart, a sweep) is left rather than redialled forever.
  */
-async function checkMembership(): Promise<void> {
+async function checkMembership(id: number): Promise<void> {
   const { code } = useParty.getState();
-  if (!code || !token || !server) return;
+  const held = token;
+  const base = server;
+  if (!code || !held || !base) return;
   try {
-    const response = await fetch(`${server}/api/parties/${code}`, { headers: { Authorization: `Bearer ${token}` } });
+    const response = await fetch(`${base}/api/parties/${code}`, { headers: { Authorization: `Bearer ${held}` } });
     if (response.status === 401 || response.status === 404) {
       const why = await errorOf(response);
-      await leaveParty();
+      if (id !== loopId || held !== token || useParty.getState().connection === 'live') return;
+      void leaveParty();
       useParty.setState({ error: why.status === 404 ? 'That party has ended.' : why.message });
     }
   } catch {
@@ -494,6 +561,7 @@ function onFrame(text: string): void {
   } catch {
     return;
   }
+  if (!frame || typeof frame !== 'object') return;
   const state = useParty.getState();
   switch (frame.type) {
     case 'welcome': {
@@ -509,6 +577,10 @@ function onFrame(text: string): void {
         // The one message that always carries the queue: a new arrival has no other way to learn it.
         queue: party.queue,
         connection: 'live',
+        supportsQueueStart: frame.supportsQueueStart === true,
+        maxControlBytes: typeof frame.maxControlBytes === 'number' && frame.maxControlBytes > 0
+          ? frame.maxControlBytes
+          : DEFAULT_CONTROL_BYTES,
         error: null,
       });
       break;

@@ -574,14 +574,15 @@ func handleLeaveParty(w http.ResponseWriter, r *http.Request) {
 	memberId := member.MemberId
 	p.Remove(memberId)
 	membersFrame := membersFrame(p)
-	p.Unlock()
 
 	// Notify room and drop leaving member socket
 	hubInst.Send(p.Code, memberId, map[string]interface{}{
 		"type":   protocol.FrameBye,
 		"reason": "left",
 	})
+	hubInst.CloseMember(p.Code, memberId)
 	hubInst.Broadcast(p.Code, membersFrame, memberId)
+	p.Unlock()
 
 	jsonResponse(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -889,37 +890,40 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	_ = conn.SetReadDeadline(time.Now().Add(time.Duration(config.ConnectionIdleMs) * time.Millisecond))
 
 	p.Lock()
+	member, err = p.Authenticate(token)
+	if err != nil {
+		p.Unlock()
+		_ = conn.Close()
+		return
+	}
 	p.MarkConnected(member, true)
-	p.Unlock()
-
 	sc := hubInst.Attach(p.Code, member.MemberId, conn)
 
-	// Send welcome frame
-	p.Lock()
+	// Publish the snapshot and register the socket in the same room lock used by
+	// controls and heartbeats. No update can overtake this initial snapshot.
 	welcome := map[string]interface{}{
-		"type":     protocol.FrameWelcome,
-		"you":      member.ToWire(),
-		"party":    p.ToWire(),
-		"serverMs": clock.NowMs(),
+		"type":               protocol.FrameWelcome,
+		"you":                member.ToWire(),
+		"party":              p.ToWire(),
+		"serverMs":           clock.NowMs(),
+		"supportsQueueStart": true,
+		"maxControlBytes":    config.WebSocketMaxBytes,
 	}
-	membersF := membersFrame(p)
-	p.Unlock()
-
-	_ = sc.WriteJSON(welcome)
-	hubInst.Broadcast(p.Code, membersF, "")
-
-	// Read loop
 	defer func() {
-		hubInst.Detach(p.Code, member.MemberId, sc)
-		_ = sc.Close()
-
 		p.Lock()
-		p.MarkConnected(member, false)
-		mFrame := membersFrame(p)
+		if hubInst.Detach(p.Code, member.MemberId, sc) && p.Members[member.MemberId] == member {
+			p.MarkConnected(member, false)
+			hubInst.Broadcast(p.Code, membersFrame(p), "")
+		}
 		p.Unlock()
-
-		hubInst.Broadcast(p.Code, mFrame, "")
+		_ = sc.Close()
 	}()
+	if err := sc.WriteJSON(welcome); err != nil {
+		p.Unlock()
+		return
+	}
+	hubInst.Broadcast(p.Code, membersFrame(p), "")
+	p.Unlock()
 
 	for {
 		var raw map[string]interface{}
@@ -927,11 +931,11 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		_ = conn.SetReadDeadline(time.Now().Add(time.Duration(config.ConnectionIdleMs) * time.Millisecond))
-		handleSocketFrame(p, member, sc, raw)
+		handleSocketFrame(p, member, token, sc, raw)
 	}
 }
 
-func handleSocketFrame(p *party.Party, member *party.Member, sc *hub.SafeConn, frame map[string]interface{}) {
+func handleSocketFrame(p *party.Party, member *party.Member, token string, sc *hub.SafeConn, frame map[string]interface{}) {
 	kind, _ := frame["type"].(string)
 	if kind == "" {
 		return
@@ -939,6 +943,9 @@ func handleSocketFrame(p *party.Party, member *party.Member, sc *hub.SafeConn, f
 
 	p.Lock()
 	defer p.Unlock()
+	if p.Members[member.MemberId] != member || member.Token != token || !hubInst.IsCurrent(p.Code, member.MemberId, sc) {
+		return
+	}
 	if !p.SpendFrameBudget(member) {
 		_ = sc.WriteJSON(map[string]interface{}{
 			"type": protocol.FrameError, "error": "rate_limited", "message": "Too many messages at once.",
@@ -1015,6 +1022,13 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 	if protocol.ControlActions[action] && !p.MayControl(member) {
 		return false, "host_only", "Only the host can control the music in this party."
 	}
+	// End-of-track controls apply only while the song that finished is current.
+	if expected, ok := frame["ifPlaybackSeq"].(float64); ok && expected != float64(p.Playback.Seq) {
+		return false, "", ""
+	}
+	if expected, ok := frame["ifQueueSeq"].(float64); ok && expected != float64(p.Playback.QueueSeq) {
+		return false, "queue_changed", "The party queue changed. Try again with the updated queue."
+	}
 
 	var posPtr *int64
 	if pos, ok := frame["positionMs"].(float64); ok {
@@ -1062,17 +1076,34 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 
 	case protocol.ActionSetQueue:
 		itemsRaw, _ := frame["queue"].([]interface{})
+		startPlayback, _ := frame["startPlayback"].(bool)
 		var tracks []*party.Track
 		for _, item := range itemsRaw {
 			if m, ok := item.(map[string]interface{}); ok {
 				if tr := party.TrackFromWire(m); tr != nil {
 					tracks = append(tracks, tr)
+					continue
 				}
+			}
+			if startPlayback {
+				return false, "invalid_track", "Every track in the playlist must include a videoId."
 			}
 		}
 		qIdx := -1
 		if idxNum, ok := frame["queueIndex"].(float64); ok {
 			qIdx = int(idxNum)
+		}
+		if startPlayback {
+			if qIdx < 0 || qIdx >= len(tracks) {
+				return false, "invalid_queue_index", "Choose a track in the playlist to start playback."
+			}
+			position := int64(0)
+			if posPtr != nil {
+				position = *posPtr
+			}
+			playing, specified := frame["isPlaying"].(bool)
+			p.Playback.StartQueue(&member.MemberId, tracks, qIdx, position, !specified || playing, &member.DisplayName)
+			return true, "", ""
 		}
 		p.Playback.SetQueue(&member.MemberId, tracks, qIdx)
 		return true, "", ""
@@ -1103,6 +1134,14 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 		return true, "", ""
 
 	case protocol.ActionQueueRemove:
+		// A guarded index identifies one row even when the same song appears twice.
+		if _, guarded := frame["ifQueueSeq"].(float64); guarded {
+			idx, ok := frame["index"].(float64)
+			if !ok || !p.Playback.RemoveQueueIndex(&member.MemberId, int(idx)) {
+				return false, "not_found", "That track is no longer available to remove."
+			}
+			return true, "", ""
+		}
 		vid, _ := frame["videoId"].(string)
 		if vid == "" {
 			if idxNum, ok := frame["index"].(float64); ok {
@@ -1121,7 +1160,8 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 		return true, "", ""
 
 	case protocol.ActionQueueClear:
-		if !p.Playback.ClearUpcoming(&member.MemberId) {
+		manualOnly, _ := frame["manualOnly"].(bool)
+		if !p.Playback.ClearUpcomingWithOptions(&member.MemberId, manualOnly) {
 			return false, "no_upcoming", "No upcoming tracks to clear"
 		}
 		return true, "", ""
@@ -1143,6 +1183,12 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 
 	case protocol.ActionNext:
 		if !p.Playback.Step(&member.MemberId, 1, &member.DisplayName) {
+			// Decide whether there is another track under the room lock. A track
+			// added just as the current one ended should still start.
+			if _, finished := frame["ifPlaybackSeq"].(float64); finished {
+				p.Playback.Finish(&member.MemberId, posPtr)
+				return true, "", ""
+			}
 			return false, "end_of_queue", "Already at the end of the queue."
 		}
 		return true, "", ""
@@ -1290,18 +1336,16 @@ func startHeartbeatTicker() {
 		for _, p := range store.All() {
 			if len(hubInst.MembersOnline(p.Code)) > 0 {
 				p.Lock()
-				sf := stateFrame(p)
+				hubInst.Broadcast(p.Code, stateFrame(p), "")
 				p.Unlock()
-				hubInst.Broadcast(p.Code, sf, "")
 			}
 		}
 
 		changed := store.Sweep(now)
 		for _, p := range changed {
 			p.Lock()
-			mf := membersFrame(p)
+			hubInst.Broadcast(p.Code, membersFrame(p), "")
 			p.Unlock()
-			hubInst.Broadcast(p.Code, mf, "")
 		}
 
 		activeCodes := hubInst.ActiveCodes()

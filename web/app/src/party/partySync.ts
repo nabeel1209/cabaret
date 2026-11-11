@@ -1,17 +1,16 @@
 import type { Track } from '@/data/music/types';
-import type { QueueTier } from '@/playback/queue/timeline';
+import { BACK_RESTARTS_AFTER_SEC, type QueueEntry, type QueueTier } from '@/playback/queue/timeline';
 import { getAudio, partyPlayer, setPartyHooks, usePlayer } from '@/state/player';
-import { controlsLocked, msUntilStart, party, partyPositionMs, useParty, type PartyState } from './listenTogether';
+import { controlsLocked, MAX_UPCOMING, msUntilStart, party, partyPositionMs, useParty, type PartyState } from './listenTogether';
 import type { PartyTrack } from './models';
-import { autoplaySupplierId, detectSingleMove, partyQueueIndexOf, partyUpcomingAfter } from './queueReading';
+import { autoplaySupplierId, partyQueueIndexOf, partyUpcomingAfter } from './queueReading';
 
 /**
  * Makes the player obey the party, and the party obey this player: a port of
  * PartySync.kt.
  *
  * The two directions come through different doors (state/player.ts):
- * - outbound, [onIntent], is called by every user action in the player store,
- *   and by the queue moving on by itself;
+ * - outbound, shared actions send commands to the party server;
  * - inbound, [reconcile], writes through `partyPlayer`, which reports nothing,
  *   so nothing done here can come back as an intent.
  *
@@ -31,11 +30,7 @@ const DRIFT_STRIKES = 2;
 const DRIFT_COOLDOWN_MS = 6_000;
 const PAUSED_TOLERANCE_MS = 400;
 const ALIGN_TOLERANCE_MS = 120;
-const SEEK_REPORT_FLOOR_MS = 1_000;
-const DEFERRED_PLAY_TIMEOUT_MS = 1_800;
-const PUBLISH_DEBOUNCE_MS = 120;
-const INTENT_QUIET_MS = 4_500;
-const MAX_UPCOMING = 25;
+const MAX_HISTORY = 25;
 /** Autoplay.MAX_QUEUED_AUTOPLAY. */
 const MAX_QUEUED_AUTOPLAY = 10;
 const QUEUE_ECHO_TIMEOUT_MS = 5_000;
@@ -87,142 +82,131 @@ function playWhenReady(): boolean {
 
 // ---- State --------------------------------------------------------------------------
 
-let reconcileQuietUntil = 0;
-let awaitPlaybackSeq = Number.MAX_SAFE_INTEGER;
-let awaitQueueSeq = Number.MAX_SAFE_INTEGER;
 let alignedSeq = -1;
 let lastAnchorMs = 0;
 let lastPositionMs = 0;
 let lastTrackId: string | null = null;
 let lastIsPlaying = false;
 let loadingVideoId: string | null = null;
+let partyLoadId = 0;
 let locallyPaused = false;
 let driftStrikes = 0;
 let driftCooldownUntil = 0;
-let publishTimer: ReturnType<typeof setTimeout> | undefined;
 let startTimer: ReturnType<typeof setTimeout> | undefined;
 let lastPartyCode: string | null = null;
+let seedAttempted = false;
+let endedPlaybackSeq: number | null = null;
 /** The personal queue, put back after the party (PartyPersonalQueueStash). */
 let stash: { queue: ReturnType<typeof usePlayer.getState>['queue']; index: number; positionSec: number; wasPlaying: boolean } | null = null;
 
-const setAwaiting = (value: boolean): void => {
-  if (useParty.getState().awaitingStart !== value) useParty.setState({ awaitingStart: value });
-};
-
 // ---- Outbound ------------------------------------------------------------------------
 
-function onIntent(): void {
-  const state = useParty.getState();
-  if (!state.code || controlsLocked(state)) return;
-  reconcileQuietUntil = performance.now() + INTENT_QUIET_MS;
-  // Nothing published yet: no seq to wait for, and someone else's control mustn't clear the window.
-  awaitPlaybackSeq = Number.MAX_SAFE_INTEGER;
-  awaitQueueSeq = Number.MAX_SAFE_INTEGER;
-  clearTimeout(publishTimer);
-  publishTimer = setTimeout(publish, PUBLISH_DEBOUNCE_MS);
+function startQueue(queue: QueueEntry[], index: number): void {
+  if (controlsLocked()) return;
+  const from = Math.max(0, index - MAX_HISTORY);
+  party.startQueue(queue.slice(from, index + 1 + MAX_UPCOMING).map((entry) => toPartyTrack(entry.track, entry.tier)), index - from);
 }
 
-function publish(): void {
+function playTrack(track: Track): void {
   const state = useParty.getState();
-  if (!state.code) return;
-  const { queue, index } = usePlayer.getState();
-  const entry = current();
-  if (!entry) return;
-  const audio = getAudio();
-  const track = toPartyTrack(entry.track, entry.tier, audio && Number.isFinite(audio.duration) ? audio.duration * 1000 : 0);
-  const position = positionMs();
-  // During a deferred resume the player isn't going yet; what the user asked for is.
-  const wantsPlaying = state.awaitingStart || playWhenReady();
-  const basePlayback = state.playback.seq;
-  const baseQueue = state.queue.seq;
-  let playbackControls = 0;
-  let queueControls = 0;
+  if (controlsLocked(state)) return;
+  const index = partyQueueIndexOf(state.queue, state.playback, state.playback.track?.videoId);
+  const upcoming = state.queue.items.slice(index + 1).filter((item) => !item.fromAutoplay).slice(0, MAX_UPCOMING);
+  party.startQueue([toPartyTrack(track, 'context'), ...upcoming], 0);
+}
 
-  // The party's queue is the server's: past and current, then what's queued by hand or by AutoPlay.
-  const localItems = [...queue.slice(0, index + 1), ...queue.slice(index + 1).filter((e) => e.tier !== 'context')];
-  const localIds = localItems.map((e) => e.track.videoId);
-  const trackIndex = index;
-  const clampedIds = localIds.slice(0, Math.min(localIds.length, trackIndex + 1 + MAX_UPCOMING));
+function step(direction: 'next' | 'previous'): void {
+  const state = useParty.getState();
+  if (controlsLocked(state)) return;
+  const index = state.playback.queueIndex;
+  const restart = direction === 'previous' && (partyPositionMs() ?? 0) > BACK_RESTARTS_AFTER_SEC * 1000;
+  if (direction === 'next' ? index + 1 >= state.queue.items.length : index <= 0 && !restart) return;
+  if (restart) party.seek(0, state.playback.seq);
+  else if (direction === 'next') party.next();
+  else party.previous();
+}
 
-  const partyIndex = partyQueueIndexOf(state.queue, state.playback, state.playback.track?.videoId);
-  const upcomingParty = partyIndex >= 0 ? state.queue.items.slice(partyIndex + 1) : [];
-  const partyIds = state.queue.items.map((t) => t.videoId);
+function onEnded(): void {
+  const state = useParty.getState();
+  if (!state.playback.isPlaying || current()?.track.videoId !== state.playback.track?.videoId) return;
+  endedPlaybackSeq = state.playback.seq;
+  if (state.connection !== 'live' || controlsLocked(state) ||
+      (!state.supportsQueueStart && autoplaySupplierId(state.members, state.hostOnlyControl) !== state.you?.memberId)) return;
+  if (state.supportsQueueStart || state.playback.queueIndex + 1 < state.queue.items.length) party.next(endedPlaybackSeq, positionMs());
+  else party.pause(positionMs(), endedPlaybackSeq);
+}
 
-  if (state.playback.track?.videoId !== track.videoId && clampedIds.length === 1 && upcomingParty.length) {
-    // A new song on its own: the party's hand-queued songs carry on after it.
-    const keep = upcomingParty.filter((t) => !t.fromAutoplay).slice(0, MAX_UPCOMING);
-    if (queue.length === 1 && keep.length) partyPlayer.setUpcoming(keep.map(fromPartyTrack), keep.map(tierOf));
-    party.setQueue([track, ...keep], 0);
-    queueControls++;
-  } else if (clampedIds.length !== partyIds.length || clampedIds.some((id, i) => id !== partyIds[i])) {
-    const move =
-      partyIds.length === clampedIds.length && trackIndex < partyIds.length && partyIds[trackIndex] === clampedIds[trackIndex]
-        ? detectSingleMove(partyIds, clampedIds)
-        : null;
-    if (move && move.fromIndex > trackIndex && move.toIndex > trackIndex) {
-      party.queueMove(move.fromIndex, move.toIndex, move.videoId);
-    } else {
-      party.setQueue(
-        localItems.slice(0, clampedIds.length).map((e) => toPartyTrack(e.track, e.tier)),
-        trackIndex,
-      );
-    }
-    queueControls++;
-  }
+/** The visible queue may briefly be one frame ahead of its playback cursor. */
+function queueForEdit(): PartyState | null {
+  const state = useParty.getState();
+  if (controlsLocked(state)) return null;
+  if (state.playback.queueSeq === state.queue.seq) return state;
+  useParty.setState({ error: 'The party queue is updating. Try again in a moment.' });
+  return null;
+}
 
-  if (state.playback.track?.videoId !== track.videoId) {
-    // After the queue, never before: a track pointing into a running order nobody has yet plays the wrong song.
-    party.setTrack(track, position, wantsPlaying);
-    playbackControls++;
-  } else if (state.playback.isPlaying !== wantsPlaying) {
-    if (wantsPlaying) party.play(position);
-    else party.pause(position);
-    playbackControls++;
+function removeAt(index: number): void {
+  const state = queueForEdit();
+  const track = state?.queue.items[index];
+  if (!state || !track || index === state.playback.queueIndex ||
+      track.videoId !== usePlayer.getState().queue[index]?.track.videoId) return;
+  if (state.supportsQueueStart) {
+    party.queueRemove(index, state.queue.seq);
   } else {
-    // Same track, same state: a seek, unless it barely moved (two devices finishing a track together).
-    const partyPosition = partyPositionMs();
-    if (partyPosition === null || Math.abs(position - partyPosition) > SEEK_REPORT_FLOOR_MS) {
-      party.seek(position);
-      playbackControls++;
-    }
+    const cursor = state.playback.queueIndex;
+    party.setQueue(state.queue.items.filter((_, at) => at !== index), index < cursor ? cursor - 1 : cursor);
   }
-
-  awaitPlaybackSeq = basePlayback + playbackControls;
-  awaitQueueSeq = baseQueue + queueControls;
-  if (!playbackControls && !queueControls) reconcileQuietUntil = 0;
 }
 
-/** A play to hold back for the party's scheduled instant; partySync starts it. */
-function shouldDeferPlay(): boolean {
-  const state = useParty.getState();
-  if (!state.code || state.connection !== 'live' || !state.clockSynced) return false;
-  if (playWhenReady()) return false;
-  setAwaiting(true);
-  clearTimeout(startTimer);
-  // The press must do something even if the party never answers.
-  startTimer = setTimeout(() => {
-    if (!useParty.getState().awaitingStart) return;
-    setAwaiting(false);
-    if (getAudio()?.paused) partyPlayer.play();
-  }, DEFERRED_PLAY_TIMEOUT_MS);
-  return true;
+function move(from: number, to: number): void {
+  const state = queueForEdit();
+  if (!state || from <= state.playback.queueIndex || to <= state.playback.queueIndex || from === to) return;
+  const track = state.queue.items[from];
+  const target = state.queue.items[to];
+  const local = usePlayer.getState().queue;
+  if (!track || !target || track.videoId !== local[from]?.track.videoId || target.videoId !== local[to]?.track.videoId) return;
+  party.queueMove(from, to, track.videoId, state.queue.seq);
 }
 
-/** A listener in a locked party: their own pause, and a resume that rejoins where the party is. */
-function onLockedTransport(playing: boolean): boolean {
+function clear(): void {
+  const state = queueForEdit();
+  if (!state) return;
+  if (state.supportsQueueStart) {
+    party.queueClear(state.queue.seq);
+  } else {
+    const cursor = state.playback.queueIndex;
+    party.setQueue(state.queue.items.filter((track, at) => at <= cursor || track.fromAutoplay), cursor);
+  }
+}
+
+function togglePartyPlayback(resuming: boolean, retry: boolean): void {
   const state = useParty.getState();
-  if (!controlsLocked(state)) return false;
-  if (playing) {
+  if (!state.playback.track) return;
+  const locked = controlsLocked(state);
+  if (retry) {
     locallyPaused = false;
-    if (!state.playback.isPlaying) return true;
-    const want = partyPositionMs();
-    if (want !== null && state.clockSynced) partyPlayer.seekTo(want / 1000);
-    partyPlayer.play();
-  } else {
-    locallyPaused = true;
-    partyPlayer.pause();
+    if (!locked && !state.playback.isPlaying) party.play(undefined, state.playback.seq);
+    load(state);
+    return;
   }
-  return true;
+  if (locked) {
+    locallyPaused = !resuming;
+    if (!resuming) partyPlayer.pause();
+    else if (state.playback.isPlaying) {
+      const want = partyPositionMs();
+      if (want !== null && state.clockSynced) partyPlayer.seekTo(want / 1000);
+      partyPlayer.play();
+    }
+    return;
+  }
+  if (state.playback.isPlaying && resuming && usePlayer.getState().status !== 'loading' && !loadingVideoId) {
+    // A browser may have blocked autoplay on this device. This gesture can start it.
+    partyPlayer.play();
+  } else if (state.playback.isPlaying) {
+    party.pause(undefined, state.playback.seq);
+  } else {
+    party.play(undefined, state.playback.seq);
+  }
 }
 
 // ---- Inbound -------------------------------------------------------------------------
@@ -236,28 +220,27 @@ function reconcile(): void {
     lastPositionMs = 0;
     lastTrackId = null;
     lastIsPlaying = false;
-    setAwaiting(false);
     return;
   }
   if (locallyPaused && !controlsLocked(state)) locallyPaused = false;
-  if (performance.now() < reconcileQuietUntil) return;
   const target = state.playback;
+  if (target.queueSeq !== state.queue.seq) return;
   const track = target.track;
   if (!track) return seedEmptyParty(state);
 
   const entry = current();
   if (entry?.track.videoId !== track.videoId) return load(state);
-  if (loadingVideoId === track.videoId && usePlayer.getState().status === 'loading') return;
-  loadingVideoId = null;
   reconcileQueue(state);
+  if (loadingVideoId === track.videoId) return;
+  if (usePlayer.getState().status === 'error') return;
+  if (endedPlaybackSeq === target.seq && target.isPlaying) return;
 
   if (locallyPaused) {
-    setAwaiting(false);
+    partyPlayer.pause();
     return;
   }
 
   if (!target.isPlaying) {
-    setAwaiting(false);
     if (playWhenReady()) partyPlayer.pause();
     if (Math.abs(positionMs() - target.positionMs) > PAUSED_TOLERANCE_MS) partyPlayer.seekTo(target.positionMs / 1000);
     return;
@@ -275,13 +258,11 @@ function reconcile(): void {
       return;
     }
     if (want !== null) partyPlayer.seekTo(want / 1000);
-    setAwaiting(false);
     clearTimeout(startTimer);
     partyPlayer.play();
     alignedSeq = target.seq;
     return;
   }
-  setAwaiting(false);
   if (want === null) return;
   // Only a settled player can be measured.
   if (usePlayer.getState().status !== 'playing') {
@@ -322,60 +303,54 @@ function load(state: PartyState): void {
   const track = state.playback.track;
   if (!track || loadingVideoId === track.videoId) return;
   loadingVideoId = track.videoId;
+  const loadId = ++partyLoadId;
   // A not-found index plays the track alone, never queue[0].
   const at = partyQueueIndexOf(state.queue, state.playback, track.videoId);
   const items = at >= 0 ? state.queue.items : [track];
   const startMs = partyPositionMs() ?? state.playback.positionMs;
-  const play = state.playback.isPlaying && state.clockSynced && msUntilStart() <= 0;
+  const play = !locallyPaused && state.playback.isPlaying && state.clockSynced && msUntilStart() <= 0;
   void partyPlayer
     .load(items.map(fromPartyTrack), items.map(tierOf), Math.max(0, at), startMs / 1000, play)
     .finally(() => {
+      if (loadId !== partyLoadId) return;
       loadingVideoId = null;
       reconcile();
     });
 }
 
-/** Keeps the player's upcoming tracks equal to the party's, without touching the playing one. */
+/** Keeps the player's queue and history in the party's order without reloading audio. */
 function reconcileQueue(state: PartyState): void {
-  if (!state.queue.items.length) return;
-  const entry = current();
-  if (!entry) return;
-  const at = partyQueueIndexOf(state.queue, state.playback, entry.track.videoId);
+  const at = partyQueueIndexOf(state.queue, state.playback, state.playback.track?.videoId);
   if (at < 0) return;
-  const desired = state.queue.items.slice(at + 1, at + 1 + MAX_UPCOMING);
-  const { queue, index } = usePlayer.getState();
-  const local = queue.slice(index + 1).map((e) => e.track.videoId);
-  if (local.length === desired.length && local.every((id, i) => id === desired[i]!.videoId)) return;
-  partyPlayer.setUpcoming(desired.map(fromPartyTrack), desired.map(tierOf));
+  partyPlayer.setQueue(state.queue.items.map(fromPartyTrack), state.queue.items.map(tierOf), at);
 }
 
 /** A new party plays nothing until someone presses something; the host hands it what's already playing. */
 function seedEmptyParty(state: PartyState): void {
-  if (state.connection !== 'live' || state.you?.isHost !== true || !current()) return;
+  if (state.connection !== 'live') return;
+  if (state.you?.isHost !== true || !current() || state.queue.items.length) {
+    partyPlayer.setQueue(state.queue.items.map(fromPartyTrack), state.queue.items.map(tierOf), -1);
+    return;
+  }
+  if (seedAttempted || usePlayer.getState().status === 'loading') return;
   const { queue, index } = usePlayer.getState();
-  const keep = queue.slice(index + 1).filter((e) => e.tier !== 'context');
-  if (keep.length !== queue.length - index - 1) partyPlayer.setUpcoming(keep.map((e) => e.track), keep.map((e) => (e.tier === 'autoplay' ? 'autoplay' : 'user')));
-  publish();
+  const first = Math.max(0, index - MAX_HISTORY);
+  const items = queue.slice(first, index + 1 + MAX_UPCOMING).map((item) => toPartyTrack(item.track, item.tier));
+  seedAttempted = true;
+  party.startQueue(items, index - first, positionMs(), playWhenReady(), state.queue.seq, state.playback.seq);
 }
 
 function onEnteredParty(): void {
   const { queue, index, status } = usePlayer.getState();
-  stash = queue.length ? { queue, index, positionSec: getAudio()?.currentTime ?? 0, wasPlaying: status === 'playing' } : null;
+  stash = { queue, index, positionSec: getAudio()?.currentTime ?? 0, wasPlaying: status === 'playing' };
+  partyPlayer.cancelMix();
 }
 
 function onLeftParty(): void {
   loadingVideoId = null;
   const saved = stash;
   stash = null;
-  if (!saved || saved.index < 0) return;
-  const entries = saved.queue;
-  void partyPlayer.load(
-    entries.map((e) => e.track),
-    entries.map((e) => (e.tier === 'autoplay' ? 'autoplay' : 'user')),
-    saved.index,
-    saved.positionSec,
-    saved.wasPlaying,
-  );
+  if (saved) partyPlayer.restoreQueue(saved.queue, saved.index, saved.positionSec, saved.wasPlaying);
 }
 
 // ---- AutoPlay: one supplier for the whole party ------------------------------------------
@@ -392,11 +367,11 @@ let topping: Promise<void> | null = null;
 function maybeTopUpAutoplay(): void {
   const state = useParty.getState();
   const playing = state.playback.track;
-  if (!state.code || !playing || !state.playback.autoplayEnabled) return;
+  if (!state.code || state.connection !== 'live' || !playing || !state.playback.autoplayEnabled) return;
   if (autoplaySupplierId(state.members, state.hostOnlyControl) !== state.you?.memberId) return;
   if (partyQueueIndexOf(state.queue, state.playback, playing.videoId) < 0) return;
   const waiting = partyUpcomingAfter(state.queue, state.playback, playing.videoId);
-  const needed = MAX_QUEUED_AUTOPLAY - waiting.filter((t) => t.fromAutoplay).length;
+  const needed = Math.min(MAX_UPCOMING - waiting.length, MAX_QUEUED_AUTOPLAY - waiting.filter((t) => t.fromAutoplay).length);
   if (needed <= 0 || autoplaySeed === playing.videoId || topping) return;
   autoplaySeed = playing.videoId;
   topping = (async () => {
@@ -404,21 +379,30 @@ function maybeTopUpAutoplay(): void {
       const [{ fetchRadio }, { extendStation }] = await Promise.all([import('@/data/music/api'), import('@/playback/queue/builder')]);
       const { candidates, seedIsVideo } = await fetchRadio(playing.videoId);
       const latest = useParty.getState();
-      if (latest.playback.track?.videoId !== playing.videoId) return;
+      if (latest.code !== state.code || latest.playback.seq !== state.playback.seq ||
+          !latest.playback.autoplayEnabled || latest.connection !== 'live' ||
+          autoplaySupplierId(latest.members, latest.hostOnlyControl) !== latest.you?.memberId) {
+        autoplaySeed = null;
+        return;
+      }
       const existing = [...usePlayer.getState().queue.map((e) => e.track), ...latest.queue.items.map(fromPartyTrack)];
       const extra = extendStation(existing, candidates, needed, seedIsVideo);
-      const waitingIds = new Set(partyUpcomingAfter(latest.queue, latest.playback, playing.videoId).map((t) => t.videoId));
-      const fresh = extra.filter((t) => !waitingIds.has(t.videoId));
+      const latestWaiting = partyUpcomingAfter(latest.queue, latest.playback, playing.videoId);
+      const waitingIds = new Set(latestWaiting.map((t) => t.videoId));
+      const fresh = extra.filter((t) => !waitingIds.has(t.videoId))
+        .slice(0, Math.max(0, MAX_UPCOMING - latestWaiting.length));
+      if (latestWaiting.length >= MAX_UPCOMING) autoplaySeed = null;
       if (!fresh.length) return;
-      party.queueAdd(fresh.map((t) => ({ ...toPartyTrack(t, 'autoplay') })));
+      party.queueAdd(fresh.map((t) => toPartyTrack(t, 'autoplay')), false, latest.playback.seq);
       const added = fresh[0]!.videoId;
       const landed = await new Promise<boolean>((resolve) => {
         const timer = setTimeout(() => (off(), resolve(false)), QUEUE_ECHO_TIMEOUT_MS);
         const off = useParty.subscribe((s) => {
-          if (s.queue.items.some((t) => t.videoId === added)) {
+          const sameParty = s.code === latest.code;
+          if (!sameParty || s.queue.items.some((t) => t.videoId === added)) {
             clearTimeout(timer);
             off();
-            resolve(true);
+            resolve(sameParty);
           }
         });
       });
@@ -437,24 +421,52 @@ function maybeTopUpAutoplay(): void {
 /** Starts following the party; returns the stop. Mounted once, in the shell. */
 export function startPartySync(): () => void {
   setPartyHooks({
-    onIntent,
-    shouldDeferPlay,
-    onLockedTransport,
+    togglePlay: togglePartyPlayback,
+    seek: (seconds) => {
+      const state = useParty.getState();
+      if (state.playback.track && !controlsLocked(state)) party.seek(seconds * 1000, state.playback.seq);
+    },
     inParty: () => !!useParty.getState().code,
+    startQueue,
+    playTrack,
+    queueAdd: (tracks, playNext) => {
+      if (tracks.length && !controlsLocked()) party.queueAdd(tracks.slice(0, MAX_UPCOMING).map((track) => toPartyTrack(track, 'user')), playNext);
+    },
+    step,
+    removeAt,
+    move,
+    clear,
+    jumpTo: (index) => {
+      const state = queueForEdit();
+      const track = state?.queue.items[index];
+      if (state && track && track.videoId === usePlayer.getState().queue[index]?.track.videoId &&
+          index !== state.playback.queueIndex) {
+        party.setTrack(track, 0, true, index, state.queue.seq);
+      }
+    },
+    onEnded,
   });
   let key = '';
+  let wasLive = false;
   const off = useParty.subscribe((state) => {
-    const next = `${state.playback.seq}|${state.queue.seq}|${state.code}|${state.clockSynced}`;
+    const next = `${state.playback.seq}|${state.queue.seq}|${state.playback.queueSeq}|${state.code}|${state.clockSynced}|${state.connection}`;
     if (next === key) return;
     key = next;
     if (state.code !== lastPartyCode) {
       const was = lastPartyCode !== null;
       lastPartyCode = state.code;
+      endedPlaybackSeq = null;
+      seedAttempted = false;
+      autoplaySeed = null;
+      loadingVideoId = null;
+      partyLoadId++;
       if (!was && state.code) onEnteredParty();
       else if (was && !state.code) onLeftParty();
     }
-    // Every control this device sent has come back around (or someone moved the party past ours).
-    if (state.playback.seq >= awaitPlaybackSeq && state.queue.seq >= awaitQueueSeq) reconcileQuietUntil = 0;
+    const live = state.connection === 'live';
+    const reconnectedAtEnd = !wasLive && live && endedPlaybackSeq === state.playback.seq;
+    wasLive = live;
+    if (reconnectedAtEnd) onEnded();
     reconcile();
     maybeTopUpAutoplay();
   });
@@ -465,7 +477,6 @@ export function startPartySync(): () => void {
   return () => {
     off();
     clearInterval(tick);
-    clearTimeout(publishTimer);
     clearTimeout(startTimer);
     setPartyHooks(null);
   };

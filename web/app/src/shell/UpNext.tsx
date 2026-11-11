@@ -87,6 +87,11 @@ function Row({
           <MenuItem
             onSelect={() => {
               close();
+              if (useParty.getState().code) {
+                const { index, move } = usePlayer.getState();
+                move(at, index + 1);
+                return;
+              }
               removeAt(at);
               playNext([track], entry.source);
             }}

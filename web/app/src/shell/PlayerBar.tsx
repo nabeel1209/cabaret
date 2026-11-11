@@ -13,6 +13,7 @@ import {
 } from '@/components/icons/Transport';
 import { FavoriteButton } from '@/components/music/FavoriteButton';
 import { TrackMenu } from '@/components/music/TrackMenu';
+import { controlsLocked, useParty } from '@/party/listenTogether';
 import { usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
 import { Lcd } from './Lcd';
@@ -39,6 +40,7 @@ export function PlayerBar() {
   });
   const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
   const hasNext = usePlayer((s) => s.index + 1 < s.queue.length || s.repeat !== 'off' || (s.autoplay && s.index >= 0));
+  const partyHasNext = useParty((s) => s.code ? !controlsLocked(s) && s.playback.queueIndex + 1 < s.queue.items.length : null);
   const shuffle = usePlayer((s) => s.shuffle);
   const repeat = usePlayer((s) => s.repeat);
   const { togglePlay, next, previous, toggleShuffle, cycleRepeat } = usePlayer.getState();
@@ -66,7 +68,7 @@ export function PlayerBar() {
             <button className={transport} disabled={!hasTrack} aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}>
               {playing ? <PauseIcon size={28} /> : <PlayIcon size={28} />}
             </button>
-            <button className={transport} disabled={!hasTrack || !hasNext} aria-label="Next" onClick={next}>
+            <button className={transport} disabled={!(partyHasNext ?? (hasTrack && hasNext))} aria-label="Next" onClick={next}>
               <ForwardIcon size={26} />
             </button>
           </div>

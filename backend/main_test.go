@@ -229,6 +229,132 @@ func TestWebSocketFlow(t *testing.T) {
 	if !receivedQueue {
 		t.Fatalf("Expected queue broadcast after queueAdd")
 	}
+
+	send := func(action string, fields map[string]interface{}) {
+		t.Helper()
+		if fields == nil {
+			fields = make(map[string]interface{})
+		}
+		fields["type"], fields["action"] = protocol.FrameControl, action
+		if err := ws.WriteJSON(fields); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readFrame := func(kind string, match func(map[string]interface{}) bool) map[string]interface{} {
+		t.Helper()
+		_ = ws.SetReadDeadline(time.Now().Add(2 * time.Second))
+		for {
+			var frame map[string]interface{}
+			if err := ws.ReadJSON(&frame); err != nil {
+				t.Fatal(err)
+			}
+			if frame["type"] == protocol.FrameError && kind != protocol.FrameError {
+				t.Fatalf("Control rejected: %v", frame)
+			}
+			if frame["type"] == kind && match(frame) {
+				return frame
+			}
+		}
+	}
+	expectTrack := func(videoID string, index int) map[string]interface{} {
+		t.Helper()
+		frame := readFrame(protocol.FrameState, func(frame map[string]interface{}) bool {
+			playback := frame["playback"].(map[string]interface{})
+			track, _ := playback["track"].(map[string]interface{})
+			return track["videoId"] == videoID && playback["queueIndex"] == float64(index)
+		})
+		return frame["playback"].(map[string]interface{})
+	}
+	send(protocol.ActionNext, nil)
+	expectTrack("abc_song", 0)
+
+	playlist := make([]map[string]interface{}, 0, config.MaxUpcomingQueue+4)
+	for i := 0; i < cap(playlist); i++ {
+		playlist = append(playlist, map[string]interface{}{"videoId": fmt.Sprintf("playlist-%d", i)})
+	}
+	// The old track appears in the replacement queue after the selected row,
+	// and the selected song itself is repeated.
+	playlist[0]["videoId"] = "selected"
+	playlist[1]["videoId"] = "selected"
+	playlist[2]["videoId"] = "abc_song"
+	send(protocol.ActionSetQueue, map[string]interface{}{
+		"queue": playlist, "queueIndex": 1, "startPlayback": true,
+	})
+	queueFrame := readFrame(protocol.FrameQueue, func(frame map[string]interface{}) bool { return true })
+	queue := queueFrame["queue"].(map[string]interface{})
+	if got := len(queue["items"].([]interface{})); got != config.MaxUpcomingQueue+2 {
+		t.Fatalf("Playlist has %d rows, want %d", got, config.MaxUpcomingQueue+2)
+	}
+	playback := expectTrack("selected", 1)
+	if playback["queueSeq"] != queue["seq"] || playback["isPlaying"] != true {
+		t.Fatalf("Playlist playback and queue must start together: %v, %v", playback, queue)
+	}
+	send(protocol.ActionNext, map[string]interface{}{"ifPlaybackSeq": playback["seq"]})
+	expectTrack("abc_song", 2)
+	send(protocol.ActionNext, map[string]interface{}{"ifPlaybackSeq": playback["seq"]})
+	send(protocol.ActionPrevious, nil)
+	expectTrack("selected", 1)
+
+	send(protocol.ActionQueueRemove, map[string]interface{}{"index": 0, "ifQueueSeq": queue["seq"].(float64) - 1})
+	readFrame(protocol.FrameError, func(frame map[string]interface{}) bool { return frame["error"] == "queue_changed" })
+	send(protocol.ActionQueueRemove, map[string]interface{}{"index": 0, "ifQueueSeq": queue["seq"]})
+	playback = expectTrack("selected", 0)
+	if got := playback["queueLength"]; got != float64(config.MaxUpcomingQueue+1) {
+		t.Fatalf("Expected to remove exactly the older copy of the selected song, got %v", got)
+	}
+
+	send(protocol.ActionSetQueue, map[string]interface{}{
+		"queue": []map[string]interface{}{{"videoId": "last"}}, "queueIndex": 0, "startPlayback": true,
+		"positionMs": 1234, "isPlaying": false,
+	})
+	playback = expectTrack("last", 0)
+	if playback["positionMs"] != float64(1234) || playback["isPlaying"] != false {
+		t.Fatalf("Playlist should retain its initial playhead and pause state: %v", playback)
+	}
+	send(protocol.ActionPlay, nil)
+	playingFrame := readFrame(protocol.FrameState, func(frame map[string]interface{}) bool {
+		playback = frame["playback"].(map[string]interface{})
+		return playback["isPlaying"] == true
+	})
+	playback = playingFrame["playback"].(map[string]interface{})
+	send(protocol.ActionNext, map[string]interface{}{"ifPlaybackSeq": playback["seq"], "positionMs": 4500})
+	readFrame(protocol.FrameState, func(frame map[string]interface{}) bool {
+		playback := frame["playback"].(map[string]interface{})
+		return playback["isPlaying"] == false && playback["positionMs"] == float64(4500)
+	})
+
+	// A reconnect can replace the socket before the old handler has detached.
+	reconnected, _, err := websocket.DefaultDialer.Dial(u.String(), headers)
+	if err != nil {
+		t.Fatalf("Reconnect failed: %v", err)
+	}
+	defer reconnected.Close()
+	ws = reconnected
+	frame := readFrame(protocol.FrameWelcome, func(frame map[string]interface{}) bool { return true })
+	if frame["you"].(map[string]interface{})["connected"] != true {
+		t.Fatalf("Replacement socket must be connected: %v", frame["you"])
+	}
+	send(protocol.ActionQueueAdd, map[string]interface{}{"track": map[string]interface{}{"videoId": "added-after-reconnect"}})
+	readFrame(protocol.FrameQueue, func(frame map[string]interface{}) bool {
+		items := frame["queue"].(map[string]interface{})["items"].([]interface{})
+		return len(items) == 2 && items[1].(map[string]interface{})["videoId"] == "added-after-reconnect"
+	})
+	p, err := store.Get(code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Lock()
+	member, authErr := p.Authenticate(token)
+	connected := authErr == nil && member.Connected
+	p.Unlock()
+	if !connected {
+		t.Fatal("Closing the replaced socket must not mark the current connection offline")
+	}
+	send(protocol.ActionPlay, nil)
+	readFrame(protocol.FrameState, func(frame map[string]interface{}) bool {
+		playback := frame["playback"].(map[string]interface{})
+		return playback["isPlaying"] == true && playback["positionMs"] == float64(0)
+	})
 }
 
 func TestCreateRateLimiter(t *testing.T) {
@@ -518,6 +644,9 @@ func TestInviteLanding(t *testing.T) {
 func TestWebSocketTokenAsSubprotocol(t *testing.T) {
 	ts := setupTestServer()
 	defer ts.Close()
+	origins := config.AllowedOrigins
+	config.AllowedOrigins = []string{"https://web.example.test"}
+	t.Cleanup(func() { config.AllowedOrigins = origins })
 
 	b, _ := json.Marshal(map[string]string{"userId": "u1", "deviceId": "d1", "displayName": "Host"})
 	res, _ := http.Post(ts.URL+"/api/parties", "application/json", bytes.NewReader(b))
@@ -531,7 +660,8 @@ func TestWebSocketTokenAsSubprotocol(t *testing.T) {
 	u.Path = fmt.Sprintf("/ws/parties/%s", code)
 
 	dialer := websocket.Dialer{Subprotocols: []string{socketProtocol, socketTokenPrefix + token}}
-	ws, resp, err := dialer.Dial(u.String(), nil)
+	headers := http.Header{"Origin": []string{"https://web.example.test"}}
+	ws, resp, err := dialer.Dial(u.String(), headers)
 	if err != nil {
 		t.Fatalf("WebSocket with a subprotocol token failed: %v", err)
 	}
@@ -544,9 +674,12 @@ func TestWebSocketTokenAsSubprotocol(t *testing.T) {
 	if err := ws.ReadJSON(&welcome); err != nil || welcome["type"] != protocol.FrameWelcome {
 		t.Fatalf("expected a welcome frame, got %v (%v)", welcome["type"], err)
 	}
+	if welcome["supportsQueueStart"] != true {
+		t.Fatal("expected queue start support in the browser's welcome frame")
+	}
 
 	bad := websocket.Dialer{Subprotocols: []string{socketProtocol, socketTokenPrefix + "nottherighttoken"}}
-	if _, resp, err := bad.Dial(u.String(), nil); err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
+	if _, resp, err := bad.Dial(u.String(), headers); err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401 for a wrong subprotocol token, got %v", err)
 	}
 }

@@ -49,12 +49,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -97,6 +99,8 @@ internal object DesktopListenTogether {
         /** Held apart from [playback]: the state frame carries only a sequence number for it. */
         val queue: PartyQueue = PartyQueue(),
         val connection: Connection = Connection.OFFLINE,
+        val supportsQueueStart: Boolean = false,
+        val maxControlBytes: Int = MAX_CONTROL_BYTES,
         /** False until the first round trip; the playhead is a guess until then. */
         val clockSynced: Boolean = false,
         val roundTripMs: Long = 0,
@@ -157,8 +161,8 @@ internal object DesktopListenTogether {
 
     private var socketJob: Job? = null
     private var healthJob: Job? = null
-    private var session: DefaultClientWebSocketSession? = null
-    private var token: String? = null
+    @Volatile private var session: DefaultClientWebSocketSession? = null
+    @Volatile private var token: String? = null
     @Volatile private var effectiveIdleServerBase: String = DEFAULT_SERVER
     @Volatile private var activePartyServerBase: String? = null
 
@@ -346,7 +350,8 @@ internal object DesktopListenTogether {
         }.map { it.code }
     }
 
-    suspend fun leaveParty() = withContext(Dispatchers.IO) {
+    suspend fun leaveParty(expectedToken: String? = null) = withContext(Dispatchers.IO) {
+        if (expectedToken != null && token != expectedToken) return@withContext
         val code = _state.value.code
         val held = token
         val server = activePartyServerBase ?: effectiveIdleServerBase
@@ -371,26 +376,95 @@ internal object DesktopListenTogether {
         Unit
     }
 
-    fun play(positionMs: Long? = null) = control("play") { positionMs?.let { put("positionMs", it) } }
+    fun play(positionMs: Long? = null, ifPlaybackSeq: Long? = null) = control("play") {
+        positionMs?.let { put("positionMs", it) }
+        ifPlaybackSeq?.let { put("ifPlaybackSeq", it) }
+    }
 
-    fun pause(positionMs: Long? = null) = control("pause") { positionMs?.let { put("positionMs", it) } }
+    fun pause(positionMs: Long? = null, ifPlaybackSeq: Long? = null) = control("pause") {
+        positionMs?.let { put("positionMs", it) }
+        ifPlaybackSeq?.let { put("ifPlaybackSeq", it) }
+    }
 
-    fun seek(positionMs: Long) = control("seek") { put("positionMs", positionMs) }
+    fun seek(positionMs: Long, ifPlaybackSeq: Long? = null) = control("seek") {
+        put("positionMs", positionMs)
+        ifPlaybackSeq?.let { put("ifPlaybackSeq", it) }
+    }
 
-    fun next() = control("next") {}
+    fun next(ifPlaybackSeq: Long? = null, positionMs: Long? = null) = control("next") {
+        ifPlaybackSeq?.let { put("ifPlaybackSeq", it) }
+        positionMs?.let { put("positionMs", it) }
+    }
 
     fun previous() = control("previous") {}
 
-    fun setTrack(track: PartyTrack, positionMs: Long = 0, isPlaying: Boolean = true) =
+    fun setTrack(track: PartyTrack, positionMs: Long = 0, isPlaying: Boolean = true, queueIndex: Int? = null, ifQueueSeq: Long? = null) =
         control("setTrack") {
             put("track", json.encodeToJsonElement(PartyTrack.serializer(), track))
             put("positionMs", positionMs)
             put("isPlaying", isPlaying)
+            queueIndex?.let { put("queueIndex", it) }
+            ifQueueSeq?.let { put("ifQueueSeq", it) }
         }
 
-    fun setQueue(queue: List<PartyTrack>, index: Int) = control("setQueue") {
-        put("queue", json.encodeToJsonElement(ListSerializer(PartyTrack.serializer()), queue))
-        put("queueIndex", index)
+    fun setQueue(queue: List<PartyTrack>, index: Int, ifQueueSeq: Long? = null, ifPlaybackSeq: Long? = null) =
+        sendQueue(queue, index) {
+            ifQueueSeq?.let { put("ifQueueSeq", it) }
+            ifPlaybackSeq?.let { put("ifPlaybackSeq", it) }
+        }
+
+    fun startQueue(
+        queue: List<PartyTrack>,
+        index: Int,
+        positionMs: Long = 0L,
+        playing: Boolean = true,
+        ifQueueSeq: Long? = null,
+        ifPlaybackSeq: Long? = null,
+    ) {
+        val current = _state.value
+        if (current.supportsQueueStart) {
+            sendQueue(queue, index) {
+                put("startPlayback", true)
+                put("positionMs", positionMs)
+                put("isPlaying", playing)
+                ifQueueSeq?.let { put("ifQueueSeq", it) }
+                ifPlaybackSeq?.let { put("ifPlaybackSeq", it) }
+            }
+        } else {
+            // Older servers need the track first so the replacement queue aligns to it.
+            setTrack(queue[index], positionMs, playing)
+            setQueue(queue, index)
+        }
+    }
+
+    private fun sendQueue(queue: List<PartyTrack>, index: Int, options: JsonObjectBuilder.() -> Unit) {
+        fun frame(items: List<PartyTrack>, at: Int) = buildJsonObject {
+            put("type", "control")
+            put("action", "setQueue")
+            put("queue", json.encodeToJsonElement(ListSerializer(PartyTrack.serializer()), items))
+            put("queueIndex", at)
+            options()
+        }
+
+        // Keep the selected track and its neighbors inside the default socket message limit.
+        val limit = _state.value.maxControlBytes
+        var items = queue
+        var at = index
+        var message = frame(items, at)
+        if (message.toString().encodeToByteArray().size > limit) {
+            items = items.map { it.copy(thumbnailUrl = null) }
+            message = frame(items, at)
+        }
+        while (message.toString().encodeToByteArray().size > limit && items.size > 1) {
+            if (at > 0) {
+                items = items.drop(1)
+                at--
+            } else {
+                items = items.dropLast(1)
+            }
+            message = frame(items, at)
+        }
+        sendControl(message)
     }
 
     fun queueAdd(tracks: List<PartyTrack>, playNext: Boolean = false) = control("queueAdd") {
@@ -402,10 +476,21 @@ internal object DesktopListenTogether {
 
     fun queueClear() = control("queueClear") {}
 
-    fun queueMove(fromIndex: Int, toIndex: Int, videoId: String? = null) = control("queueMove") {
+    fun removeQueueIndex(index: Int, ifQueueSeq: Long) = control("queueRemove") {
+        put("index", index)
+        put("ifQueueSeq", ifQueueSeq)
+    }
+
+    fun clearManualQueue(ifQueueSeq: Long) = control("queueClear") {
+        put("manualOnly", true)
+        put("ifQueueSeq", ifQueueSeq)
+    }
+
+    fun queueMove(fromIndex: Int, toIndex: Int, videoId: String? = null, ifQueueSeq: Long? = null) = control("queueMove") {
         put("fromIndex", fromIndex)
         put("toIndex", toIndex)
         videoId?.let { put("videoId", it) }
+        ifQueueSeq?.let { put("ifQueueSeq", it) }
     }
 
     fun setMaxMembers(value: Int) = control("setMaxMembers") { put("maxMembers", value.coerceIn(2, 10)) }
@@ -418,18 +503,29 @@ internal object DesktopListenTogether {
         control("setHostOnlyControl") { put("enabled", enabled) }
 
     private fun control(action: String, body: JsonObjectBuilder.() -> Unit) {
-        if (_state.value.controlsLocked) return
-        send(buildJsonObject {
+        sendControl(buildJsonObject {
             put("type", "control")
             put("action", action)
             body()
         })
     }
 
-    private fun send(frame: JsonObject) {
-        val live = session ?: return
-        scope.launch { runCatching { live.send(Frame.Text(frame.toString())) } }
+    private fun sendControl(frame: JsonObject) {
+        val current = _state.value
+        if (!current.inParty || current.controlsLocked) return
+        val text = frame.toString()
+        val live = session
+        val error = when {
+            current.connection != Connection.LIVE || live == null -> "Connecting to the party. Try again when it’s live."
+            text.encodeToByteArray().size > current.maxControlBytes -> "This update is too large for the party. Try fewer tracks."
+            !live.outgoing.trySend(Frame.Text(text)).isSuccess -> "Couldn’t send the update. Try again when the party is live."
+            else -> null
+        } ?: return
+        _state.update { if (it.code == current.code) it.copy(error = error) else it }
     }
+
+    private fun send(frame: JsonObject): Boolean =
+        session?.outgoing?.trySend(Frame.Text(frame.toString()))?.isSuccess == true
 
     /**
      * Where the party's playhead is right now, on this device's reading of the server's clock.
@@ -465,6 +561,7 @@ internal object DesktopListenTogether {
 
     private suspend fun runSocketLoop() {
         var backoffMs = 1_000L
+        var failures = 0
         while (currentCoroutineContext().isActive) {
             val code = _state.value.code ?: return
             val held = token ?: return
@@ -476,25 +573,54 @@ internal object DesktopListenTogether {
                     request = { header("Authorization", "Bearer $held") },
                 ) {
                     session = this
-                    backoffMs = 1_000L
-                    _state.update { it.copy(connection = Connection.LIVE, error = null) }
-                    launch { pingLoop() }
-                    launch { reportLoop() }
-                    for (frame in incoming) {
-                        if (frame is Frame.Text) onFrame(frame.readText())
+                    try {
+                        val welcomed = withTimeoutOrNull(10_000L) {
+                            while (_state.value.connection != Connection.LIVE) {
+                                val frame = incoming.receiveCatching().getOrNull() ?: return@withTimeoutOrNull false
+                                if (session === this && frame is Frame.Text) onFrame(frame.readText())
+                            }
+                            true
+                        }
+                        if (welcomed != true) return@webSocket
+                        backoffMs = 1_000L
+                        failures = 0
+                        launch { pingLoop() }
+                        launch { reportLoop() }
+                        for (frame in incoming) {
+                            if (session === this && frame is Frame.Text) onFrame(frame.readText())
+                        }
+                    } finally {
+                        if (session === this) session = null
                     }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 DesktopTrackLog.log("listen together: socket dropped: ${redact(failure.message)}")
-            } finally {
-                session = null
             }
-            if (!currentCoroutineContext().isActive) return
-            _state.update { it.copy(connection = Connection.CONNECTING) }
+            if (!currentCoroutineContext().isActive || token != held) return
             clock.reset()
-            _state.update { it.copy(clockSynced = false) }
+            _state.update { it.copy(connection = Connection.CONNECTING, clockSynced = false) }
+            if (++failures >= 3) {
+                failures = 0
+                val server = activePartyServerBase ?: return
+                val status = try {
+                    http.get("$server/api/parties/$code") { header("Authorization", "Bearer $held") }.status.value
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                if (status == 401 || status == 404) {
+                    scope.launch {
+                        if (token == held) {
+                            leaveParty(held)
+                            _state.update { if (it.inParty) it else it.copy(error = "That party has ended. Start or join another party.") }
+                        }
+                    }
+                    return
+                }
+            }
             // Jittered, or every client that lost the socket in the same outage
             // retries at the same instants and a recovering server is hit by the
             // whole crowd at once.
@@ -558,6 +684,9 @@ internal object DesktopListenTogether {
                         playback = party.playback,
                         queue = party.queue,
                         connection = Connection.LIVE,
+                        supportsQueueStart = frame["supportsQueueStart"]?.jsonPrimitive?.booleanOrNull == true,
+                        maxControlBytes = frame["maxControlBytes"]?.jsonPrimitive?.content?.toIntOrNull()
+                            ?.takeIf { limit -> limit > 0 } ?: MAX_CONTROL_BYTES,
                         error = null,
                     )
                 }
@@ -872,6 +1001,7 @@ internal object DesktopListenTogether {
     private const val SERVER_PLACEHOLDER = "<party server>"
     private const val UNREACHABLE = "Couldn't reach the party server."
     private const val PING_INTERVAL_MS = 15_000L
+    private const val MAX_CONTROL_BYTES = 16 * 1024
     private const val REPORT_INTERVAL_MS = 10_000L
     private const val CUSTOM_SERVER_TIMEOUT_MS = 6_000L
     private const val DEFAULT_SERVER_TIMEOUT_MS = 30_000L

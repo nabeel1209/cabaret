@@ -102,6 +102,34 @@ class DesktopListenTogetherLiveTest {
             assertEquals(12_000L, json.decodeFromJsonElement(PartyPlayback.serializer(), paused["playback"]!!).positionMs)
             control(a, "seek") { put("positionMs", 30_000) }
             receive(b, "state") { it["playback"]?.jsonObject?.get("positionMs")?.jsonPrimitive?.longOrNull == 30_000L }
+
+            if (welcome["supportsQueueStart"]?.jsonPrimitive?.booleanOrNull == true) {
+                val second = track.copy(videoId = "smoke-test2")
+                val third = track.copy(videoId = "smoke-test3")
+                control(a, "setQueue") {
+                    put("queue", buildJsonArray {
+                        add(json.encodeToJsonElement(PartyTrack.serializer(), track))
+                        add(json.encodeToJsonElement(PartyTrack.serializer(), second))
+                    })
+                    put("queueIndex", 0)
+                    put("startPlayback", true)
+                }
+                suspend fun expectTrack(ws: DefaultClientWebSocketSession, videoId: String, index: Int) {
+                    receive(ws, "state") {
+                        val playback = json.decodeFromJsonElement(PartyPlayback.serializer(), it["playback"]!!)
+                        playback.track?.videoId == videoId && playback.queueIndex == index
+                    }
+                }
+                expectTrack(b, track.videoId, 0)
+                control(b, "queueAdd") {
+                    put("track", json.encodeToJsonElement(PartyTrack.serializer(), third))
+                }
+                receive(a, "queue") { it["queue"]?.jsonObject?.get("items")?.jsonArray?.size == 3 }
+                control(b, "next")
+                expectTrack(a, second.videoId, 1)
+                control(a, "previous")
+                expectTrack(b, track.videoId, 0)
+            }
         } finally {
             sockets.forEach { runCatching { it.close() } }
             memberships.asReversed().forEach { member ->

@@ -143,6 +143,7 @@ Client → server:
 {"type": "control", "action": "seek",        "positionMs": 90000}   // required
 {"type": "control", "action": "setTrack",    "track": {…}, "positionMs": 0, "isPlaying": true}
 {"type": "control", "action": "setQueue",    "queue": [{…}], "queueIndex": 0}
+{"type": "control", "action": "setQueue",    "queue": [{…}], "queueIndex": 0, "startPlayback": true}
 {"type": "control", "action": "queueAdd",    "tracks": [{…}], "playNext": false}
 {"type": "control", "action": "queueRemove", "videoId": "…"}
 {"type": "control", "action": "queueClear"}
@@ -151,6 +152,20 @@ Client → server:
 {"type": "control", "action": "previous"}
 {"type": "control", "action": "setHostOnlyControl", "enabled": true}   // host only
 ```
+
+When `welcome.supportsQueueStart` is true, `setQueue` with `startPlayback` replaces
+the queue and selects the supplied index in one control. It accepts optional
+`positionMs` and `isPlaying` fields for a session created during playback.
+The welcome frame also reports the server's `maxControlBytes`.
+
+Queue edits can include `ifQueueSeq`. The server rejects the edit if the
+queue has changed since the client displayed it. With this field,
+`queueRemove` uses the supplied `index` to identify one occurrence of a track.
+`queueClear` with `manualOnly` keeps upcoming AutoPlay tracks.
+
+An automatic `next` uses `ifPlaybackSeq` to apply only to the track that
+finished. It pauses at the end if there is no next track and restarts from the
+beginning on Play.
 
 `setMaxMembers`, `kick` and `setHostOnlyControl` are host-only and answer
 `403 host_only` to anybody else. While `hostOnlyControl` is on, so is every

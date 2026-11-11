@@ -172,7 +172,7 @@ internal class QueueTracks(
 }
 
 internal fun splitQueue(queue: List<Song>, currentIndex: Int, showHistory: Boolean = false): QueueTracks {
-    if (currentIndex !in queue.indices) return QueueTracks.EMPTY
+    if (currentIndex < -1 || currentIndex >= queue.size) return QueueTracks.EMPTY
     // Keyed by the entry's own id, so a row keeps its identity through a reorder.
     // Entries without one (a party's tracks, a queue restored from before ids
     // existed) fall back to the song plus how many times it has come up so far
@@ -205,7 +205,8 @@ internal fun splitQueue(queue: List<Song>, currentIndex: Int, showHistory: Boole
         }
     }
     val history = if (showHistory) (0 until currentIndex).map { track(it, "history") } else emptyList()
-    return QueueTracks(track(currentIndex, "np"), user, context, autoplay, history)
+    val nowPlaying = if (currentIndex >= 0) track(currentIndex, "np") else null
+    return QueueTracks(nowPlaying, user, context, autoplay, history)
 }
 
 /** Placement-only item motion; see [QUEUE_ROW_MOTION]. */

@@ -2,7 +2,6 @@ package com.music.bitchord.desktop
 
 import com.music.bitchord.data.listentogether.PartyTrack
 import com.music.bitchord.data.listentogether.partyQueueIndexOf
-import com.music.bitchord.data.listentogether.partyUpcomingAfter
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.QueueTier
 import kotlinx.coroutines.CoroutineScope
@@ -50,11 +49,8 @@ internal class DesktopPartySync(
     private val playTrack: (queue: List<PartyTrack>, index: Int) -> Unit,
     /** The visible desktop queue, used to publish queue edits with playback intents. */
     private val localQueue: () -> Pair<List<Song>, Int> = { emptyList<Song>() to -1 },
-    /**
-     * Puts the party's upcoming tracks after the one playing here, without feeding them back
-     * through [onLocalIntent] — the phone's `reconcileQueue`.
-     */
-    private val applyPartyUpcoming: (List<PartyTrack>) -> Unit = {},
+    /** Updates the visible shared queue without reloading the playing track. */
+    private val applyPartyQueue: (List<PartyTrack>, Int) -> Unit = { _, _ -> },
     private val applyPartyAutoplay: (Boolean) -> Unit = {},
     private val onEnteredParty: () -> Unit = {},
     private val onLeftParty: () -> Unit = {},
@@ -80,6 +76,8 @@ internal class DesktopPartySync(
     private var appliedAutoplay: Boolean? = null
     /** A track selection whose decoder is still resolving. */
     private var pendingIntentVideoId: String? = null
+    private var endedPlaybackSeq: Long? = null
+    private var seedAttempted = false
 
     /**
      * Until when inbound reconciliation is held off.
@@ -92,14 +90,21 @@ internal class DesktopPartySync(
     fun start() {
         stop()
         jobs += scope.launch {
+            var wasLive = false
             DesktopListenTogether.state
-                .map { Triple(it.playback.seq, it.queue.seq, it.code) }
+                .map { listOf(it.playback.seq, it.playback.queueSeq, it.queue.seq, it.code, it.connection, it.clockSynced) }
                 .distinctUntilChanged()
-                .collect { key ->
-                    if (key.third != lastPartyCode) {
+                .collect {
+                    val party = DesktopListenTogether.state.value
+                    if (party.code != lastPartyCode) {
                         val wasInParty = lastPartyCode != null
-                        val nowInParty = key.third != null
-                        lastPartyCode = key.third
+                        val nowInParty = party.inParty
+                        lastPartyCode = party.code
+                        endedPlaybackSeq = null
+                        seedAttempted = false
+                        publishJob?.cancel()
+                        quietUntilMs = 0L
+                        pendingIntentVideoId = null
                         if (!wasInParty && nowInParty) onEnteredParty()
                         if (wasInParty && !nowInParty) onLeftParty()
                     }
@@ -107,11 +112,16 @@ internal class DesktopPartySync(
                     // listener did — or somebody else has moved it on past that, which is as good
                     // a reason to stop holding reconcile off.
                     if (pendingIntentVideoId == null &&
-                        key.first >= awaitPlaybackSeq &&
-                        key.second >= awaitQueueSeq
+                        party.playback.seq >= awaitPlaybackSeq &&
+                        party.queue.seq >= awaitQueueSeq
                     ) {
                         quietUntilMs = 0L
                     }
+                    val live = party.connection == DesktopListenTogether.Connection.LIVE
+                    if (!wasLive && live && endedPlaybackSeq == party.playback.seq) {
+                        onTrackEnded(party.playback.seq)
+                    }
+                    wasLive = live
                     reconcile()
                 }
         }
@@ -169,7 +179,7 @@ internal class DesktopPartySync(
                     if (playback.song?.videoId == waitForVideoId && !playback.isLoading) {
                         pendingIntentVideoId = null
                         quietUntilMs = nowMs() + INTENT_QUIET_MS
-                        publish()
+                        publish(party)
                         return@launch
                     }
                     delay(PUBLISH_WAIT_STEP_MS)
@@ -180,8 +190,14 @@ internal class DesktopPartySync(
                 quietUntilMs = nowMs()
                 return@launch
             }
-            publish()
+            publish(party)
         }
+    }
+
+    fun cancelPendingIntent() {
+        publishJob?.cancel()
+        pendingIntentVideoId = null
+        quietUntilMs = 0L
     }
 
     /** In a host-locked party, play/pause affects only this computer. */
@@ -193,10 +209,40 @@ internal class DesktopPartySync(
             engine.pause()
         } else {
             locallyPaused = false
-            DesktopListenTogether.partyPositionMs()?.let(engine::seekTo)
-            engine.play()
+            if (party.playback.isPlaying) {
+                if (!retryTrack(party)) {
+                    DesktopListenTogether.partyPositionMs()?.let(engine::seekTo)
+                    engine.play()
+                }
+            }
         }
         return true
+    }
+
+    fun retryTrack(party: DesktopListenTogether.State): Boolean {
+        val playback = engine.state.value
+        val track = party.playback.track ?: return false
+        if (playback.error == null || playback.song?.videoId != track.videoId) return false
+        val at = partyQueueIndexOf(party.queue, party.playback, track.videoId)
+        if (at >= 0) playTrack(party.queue.items, at) else playTrack(listOf(track), 0)
+        return true
+    }
+
+    fun onTrackEnded(expectedPlaybackSeq: Long) {
+        val party = DesktopListenTogether.state.value
+        val playback = engine.state.value
+        if (!party.playback.isPlaying || party.playback.seq != expectedPlaybackSeq ||
+            playback.song?.videoId != party.playback.track?.videoId
+        ) return
+        endedPlaybackSeq = party.playback.seq
+        if (party.connection != DesktopListenTogether.Connection.LIVE || party.controlsLocked ||
+            (!party.supportsQueueStart && DesktopAutoplay.supplierId(party) != party.you?.memberId)
+        ) return
+        if (party.supportsQueueStart || party.playback.queueIndex + 1 < party.queue.items.size) {
+            DesktopListenTogether.next(party.playback.seq, playback.positionMs)
+        } else {
+            DesktopListenTogether.pause(playback.positionMs, party.playback.seq)
+        }
     }
 
     /** Puts this device where the party is, writing to the engine rather than through intents. */
@@ -211,40 +257,57 @@ internal class DesktopPartySync(
         if (!party.controlsLocked) locallyPaused = false
         if (nowMs() < quietUntilMs) return
         val target = party.playback
+        if (target.queueSeq != party.queue.seq) return
         if (target.autoplayEnabled != appliedAutoplay) {
             appliedAutoplay = target.autoplayEnabled
             applyPartyAutoplay(target.autoplayEnabled)
         }
         val track = target.track
         if (track == null) {
+            if (party.connection != DesktopListenTogether.Connection.LIVE) return
             // A newly created party is empty. Its host seeds it with the music already playing;
             // listeners never race the host for that first state.
-            if (party.you?.isHost == true && party.connection == DesktopListenTogether.Connection.LIVE) publish()
+            val (songs, index) = localQueue()
+            val shareable = songs.getOrNull(index)?.let { it.localPath == null && it.localUri == null } == true
+            if (party.you?.isHost == true && shareable && party.queue.items.isEmpty()) {
+                val playback = engine.state.value
+                val current = songs[index]
+                if (seedAttempted || playback.isLoading || playback.song?.videoId != current.videoId) return
+                val (tracks, at) = queueForPartyPublish(songs, index, current.videoId, playback.durationMs)
+                seedAttempted = true
+                DesktopListenTogether.startQueue(
+                    tracks, at, playback.positionMs, playback.isPlaying, party.queue.seq, target.seq,
+                )
+            } else {
+                applyPartyQueue(party.queue.items, -1)
+            }
             return
         }
         val playback = engine.state.value
-
-        // A local file is this device's own business; the party has no copy of it to agree on.
-        if (playback.song?.localPath != null || playback.song?.localUri != null) return
 
         // Before the first round trip the playhead is a guess, so the track and play/pause are
         // applied and the position is left alone.
         if (target.isPlaying && !party.clockSynced) return
 
-        if (playback.song?.videoId != track.videoId) {
+        val at = partyQueueIndexOf(party.queue, target, track.videoId)
+        val restart = endedPlaybackSeq != null && target.seq != endedPlaybackSeq && target.isPlaying
+        if (playback.song?.videoId != track.videoId || localQueue().second < 0 || restart) {
             if (loadingVideoId != track.videoId) {
+                endedPlaybackSeq = null
                 loadingVideoId = track.videoId
                 // The queue is only usable if the track is actually in it. It may not be: the
                 // queue and the track are two controls, and between them the party holds a new
                 // running order with the old song still current. Falling back to the track alone
                 // is always right; falling back to position zero never is.
-                val at = partyQueueIndexOf(party.queue, target, track.videoId)
                 if (at >= 0) playTrack(party.queue.items, at) else playTrack(listOf(track), 0)
             }
             return
         }
+        if (at >= 0) applyPartyQueue(party.queue.items, at)
+        if (playback.isLoading) return
         loadingVideoId = null
-        reconcileQueue(party)
+        if (playback.error != null) return
+        if (endedPlaybackSeq == target.seq && target.isPlaying) return
 
         if (!target.isPlaying) {
             locallyPaused = false
@@ -293,31 +356,28 @@ internal class DesktopPartySync(
         }
     }
 
-    /**
-     * Brings what plays after this track into line with the party's — every tick, not just when
-     * the queue's seq moves, so a local edit the party never took is put right rather than lived
-     * with until the next track. Only while the track playing here is in the party's queue; a new
-     * empty party keeps the host's queue, which [publish] is about to seed it with.
-     */
-    private fun reconcileQueue(party: DesktopListenTogether.State) {
-        if (party.queue.items.isEmpty()) return
-        val (songs, index) = localQueue()
-        val currentId = songs.getOrNull(index)?.videoId ?: return
-        if (partyQueueIndexOf(party.queue, party.playback, currentId) < 0) return
-        applyPartyUpcoming(
-            partyUpcomingAfter(party.queue, party.playback, currentId).take(MAX_PARTY_UPCOMING_QUEUE),
-        )
-    }
-
     /** Tells the party what this device just did. */
-    private fun publish() {
+    private fun publish(expected: DesktopListenTogether.State) {
         val party = DesktopListenTogether.state.value
-        if (!party.inParty) return
+        if (party.code != expected.code || party.controlsLocked ||
+            party.queue.seq != expected.queue.seq || party.playback.seq != expected.playback.seq
+        ) {
+            cancelPendingIntent()
+            reconcile()
+            return
+        }
+        val (songs, index) = localQueue()
+        if (index < 0 && party.playback.track == null) {
+            DesktopListenTogether.setQueue(songs.map { it.toPartyTrack(0L) }, -1, party.queue.seq, party.playback.seq)
+            awaitPlaybackSeq = party.playback.seq
+            awaitQueueSeq = party.queue.seq + 1
+            return
+        }
         val playback = engine.state.value
         // Unlike ExoPlayer, the desktop state cannot represent "play when ready" while a stream
         // is still resolving: it temporarily reads as paused. Wait for the decoder so creating a
         // party during a load cannot seed a false pause or an incomplete current track.
-        if (playback.isLoading) return
+        if (playback.isLoading || playback.error != null) return
         val song = playback.song ?: return
         if (song.localPath != null || song.localUri != null) return
         val track = song.toPartyTrack(playback.durationMs)
@@ -327,7 +387,6 @@ internal class DesktopPartySync(
         var playbackControls = 0
         var queueControls = 0
 
-        val (songs, index) = localQueue()
         val (shareable, shareIndex) = queueForPartyPublish(
             songs = songs,
             currentIndex = index,
@@ -344,7 +403,7 @@ internal class DesktopPartySync(
             shareable.drop(shareIndex).map { it.videoId to it.fromAutoplay } !=
             party.queue.items.drop(partyAt).map { it.videoId to it.fromAutoplay }
         ) {
-            DesktopListenTogether.setQueue(shareable, shareIndex)
+            DesktopListenTogether.setQueue(shareable, shareIndex, party.queue.seq, party.playback.seq)
             queueControls++
         }
 
@@ -356,15 +415,15 @@ internal class DesktopPartySync(
                 playbackControls++
             }
             playback.isPlaying && !party.playback.isPlaying -> {
-                DesktopListenTogether.play(position)
+                DesktopListenTogether.play(position, party.playback.seq)
                 playbackControls++
             }
             !playback.isPlaying && party.playback.isPlaying -> {
-                DesktopListenTogether.pause(position)
+                DesktopListenTogether.pause(position, party.playback.seq)
                 playbackControls++
             }
             abs(position - (DesktopListenTogether.partyPositionMs() ?: position)) > SEEK_REPORT_FLOOR_MS -> {
-                DesktopListenTogether.seek(position)
+                DesktopListenTogether.seek(position, party.playback.seq)
                 playbackControls++
             }
         }
@@ -457,32 +516,23 @@ internal class DesktopPartySync(
         ): Pair<List<PartyTrack>, Int> {
             val raw = songs.withIndex()
                 .filter { (_, song) -> song.localPath == null && song.localUri == null }
-            val rawCurrent = raw.indexOfFirst { (originalIndex, song) ->
-                originalIndex == currentIndex && song.videoId == currentVideoId
-            }.takeIf { it >= 0 } ?: raw.indexOfFirst { it.value.videoId == currentVideoId }
-
-            val withoutContextTail = if (rawCurrent >= 0) {
-                raw.take(rawCurrent + 1) + raw.drop(rawCurrent + 1)
-                    .filter { it.value.queueTier != QueueTier.CONTEXT }
-            } else {
-                raw.filter { it.value.queueTier != QueueTier.CONTEXT }
-            }
-            val projectedCurrent = withoutContextTail.indexOfFirst { (originalIndex, song) ->
+            val projectedCurrent = raw.indexOfFirst { (originalIndex, song) ->
                 originalIndex == currentIndex && song.videoId == currentVideoId
             }.takeIf { it >= 0 }
-                ?: withoutContextTail.indexOfFirst { it.value.videoId == currentVideoId }
+                ?: raw.indexOfFirst { it.value.videoId == currentVideoId }
             val endExclusive = if (projectedCurrent >= 0) {
                 (projectedCurrent + 1 + MAX_PARTY_UPCOMING_QUEUE)
-                    .coerceAtMost(withoutContextTail.size)
+                    .coerceAtMost(raw.size)
             } else {
-                (1 + MAX_PARTY_UPCOMING_QUEUE).coerceAtMost(withoutContextTail.size)
+                (1 + MAX_PARTY_UPCOMING_QUEUE).coerceAtMost(raw.size)
             }
-            val tracks = withoutContextTail.take(endExclusive).map { (_, queued) ->
+            val start = (projectedCurrent - DesktopQueue.MAX_HISTORY).coerceAtLeast(0)
+            val tracks = raw.subList(start, endExclusive).map { (_, queued) ->
                 queued.toPartyTrack(
                     if (queued.videoId == currentVideoId) currentDurationMs else 0L,
                 )
             }
-            return tracks to tracks.indexOfFirst { it.videoId == currentVideoId }
+            return tracks to (projectedCurrent - start)
         }
     }
 }

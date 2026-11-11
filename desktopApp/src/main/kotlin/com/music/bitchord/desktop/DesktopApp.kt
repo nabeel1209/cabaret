@@ -870,31 +870,21 @@ fun BitChordDesktopApp() {
         return true
     }
 
-    /**
-     * The phone's party queue for a track picked here: that track, then what the party's members
-     * queued by hand. Never the album around it, and never the last track's AutoPlay — the party
-     * shares one running order, and the phone builds it exactly this way.
-     */
-    fun partyPlaybackQueue(tapped: Song): List<Song> {
-        val party = DesktopListenTogether.state.value
-        val upcoming = partyUpcomingAfter(party.queue, party.playback, party.playback.track?.videoId)
-        return QueueTimeline.buildPartyPlaybackQueue(
-            tapped,
-            tapped.queueSource(),
-            DesktopQueue.adopt(liveQueue.upcoming, upcoming.map { it.toDesktopSong() }),
-        )
-    }
-
     /** A song played on its own — from a search row, a shelf card, history. */
     fun playSong(song: Song, startPlaying: Boolean = true, source: DesktopQueueSource? = null) {
         if (partyTrackChangeBlocked()) return
         val tapped = canonicalSong(song).withSource(source)
-        val songs = if (DesktopListenTogether.state.value.inParty) {
-            partyPlaybackQueue(tapped)
-        } else {
-            // The phone's one-off queue: the song, then whatever the listener had queued by hand.
-            QueueTimeline.buildOneOffQueue(liveQueue.songs, liveQueue.index, tapped, tapped.queueSource())
+        val party = DesktopListenTogether.state.value
+        if (party.inParty && tapped.localPath == null && tapped.localUri == null && startPlaying) {
+            val index = partyQueueIndexOf(party.queue, party.playback, party.playback.track?.videoId)
+            val upcoming = party.queue.items.drop(index + 1).filterNot { it.fromAutoplay }
+                .take(DesktopPartySync.MAX_PARTY_UPCOMING_QUEUE)
+            partySyncHolder[0]?.cancelPendingIntent()
+            DesktopListenTogether.startQueue(listOf(tapped.toPartyTrack(0L)) + upcoming, 0)
+            return
         }
+        // The phone's one-off queue: the song, then whatever the listener had queued by hand.
+        val songs = QueueTimeline.buildOneOffQueue(liveQueue.songs, liveQueue.index, tapped, tapped.queueSource())
         liveQueue = DesktopQueue(songs, index = 0)
         preShuffleOrder = emptyList()
         playCurrent(startPlaying)
@@ -956,16 +946,23 @@ fun BitChordDesktopApp() {
     fun playSongs(songs: List<Song>, startIndex: Int = 0, source: DesktopQueueSource? = null) {
         // A Spotify playlist's rows still being matched to YouTube Music, or with no match, have
         // nothing to play: they stay out of the queue, and the pick moves to the next playable row.
-        val resolved = songs.withIndex().filterNot { it.value.isUnresolvedSpotify }
+        val inParty = DesktopListenTogether.state.value.inParty
+        val resolved = songs.withIndex().filterNot { (_, song) ->
+            song.isUnresolvedSpotify || (inParty && (song.localPath != null || song.localUri != null))
+        }
         if (resolved.isEmpty()) return
         if (partyTrackChangeBlocked()) return
         val playable = resolved.map { canonicalSong(it.value).withSource(source) }
         // Past the end still means the last row, as the clamp here always did.
         val at = resolved.indexOfFirst { it.index >= startIndex }.takeIf { it >= 0 } ?: resolved.lastIndex
-        if (DesktopListenTogether.state.value.inParty) {
-            liveQueue = DesktopQueue(partyPlaybackQueue(playable[at]), index = 0)
-            preShuffleOrder = emptyList()
-            playCurrent()
+        if (inParty) {
+            val entries = playable.map { it.asQueueEntry(QueueTier.CONTEXT) }
+            val order = if (shuffle) DesktopQueue.shuffledStartingAt(entries, at) else DesktopQueue(entries, at)
+            val from = (order.index - DesktopQueue.MAX_HISTORY).coerceAtLeast(0)
+            val end = (order.index + 1 + DesktopPartySync.MAX_PARTY_UPCOMING_QUEUE).coerceAtMost(order.songs.size)
+            val tracks = order.songs.subList(from, end).map { it.toPartyTrack(0L) }
+            partySyncHolder[0]?.cancelPendingIntent()
+            DesktopListenTogether.startQueue(tracks, order.index - from)
             return
         }
         // The phone's context queue: the album up to the pick, the pick, what the listener had
@@ -991,6 +988,16 @@ fun BitChordDesktopApp() {
     fun playQueueIndex(target: Int) {
         if (target !in liveQueue.songs.indices) return
         if (partyTrackChangeBlocked()) return
+        val party = DesktopListenTogether.state.value
+        if (party.inParty) {
+            if (party.playback.queueSeq != party.queue.seq) return
+            val track = party.queue.items.getOrNull(target) ?: return
+            if (track.videoId == liveQueue.songs[target].videoId && target != party.playback.queueIndex) {
+                partySyncHolder[0]?.cancelPendingIntent()
+                DesktopListenTogether.setTrack(track, queueIndex = target, ifQueueSeq = party.queue.seq)
+            }
+            return
+        }
         liveQueue = liveQueue.jumpTo(target)
         playCurrent()
     }
@@ -1047,14 +1054,14 @@ fun BitChordDesktopApp() {
     fun enqueue(song: Song, next: Boolean) {
         val party = DesktopListenTogether.state.value
         if (party.controlsLocked) return
-        if (party.inParty && liveQueue.upcoming.size >= DesktopPartySync.MAX_PARTY_UPCOMING_QUEUE) {
-            DesktopPlayerHost.showMessage(
-                "Queue is full (maximum ${DesktopPartySync.MAX_PARTY_UPCOMING_QUEUE} songs in party)",
-            )
-            return
-        }
         val queued = canonicalSong(song).copy(radioName = liveQueue.current?.radioName)
             .withSource(currentQueueSource())
+        if (party.inParty) {
+            if (queued.localPath == null && queued.localUri == null && !queued.isUnresolvedSpotify) {
+                DesktopListenTogether.queueAdd(listOf(queued.asQueueEntry(QueueTier.USER_QUEUE).toPartyTrack(0L)), next)
+            }
+            return
+        }
         liveQueue = liveQueue.enqueue(queued, playNext = next)
         saveQueue()
         partySyncHolder[0]?.onLocalIntent()
@@ -1396,7 +1403,14 @@ fun BitChordDesktopApp() {
     }
 
     fun playNext() {
-        if (DesktopListenTogether.state.value.controlsLocked) return
+        val party = DesktopListenTogether.state.value
+        if (party.controlsLocked) return
+        if (party.inParty) {
+            if (party.playback.queueIndex + 1 >= party.queue.items.size) return
+            partySyncHolder[0]?.cancelPendingIntent()
+            DesktopListenTogether.next()
+            return
+        }
         // Automix on skip: when enabled and the next deck is already prepared, blend into it over a
         // short crossfade instead of cutting. The blend's own hand-off advances the queue, so a
         // successful mix returns here without touching liveQueue; anything else falls through to the
@@ -1425,10 +1439,19 @@ fun BitChordDesktopApp() {
     }
 
     fun playPrevious() {
-        if (DesktopListenTogether.state.value.controlsLocked) return
-        val positionMs = playbackEngine.state.value.positionMs
+        val party = DesktopListenTogether.state.value
+        if (party.controlsLocked) return
+        val positionMs = if (party.inParty) DesktopListenTogether.partyPositionMs() ?: 0L
+        else playbackEngine.state.value.positionMs
 
         // After 10 seconds, Previous restarts the current song.
+        if (party.inParty) {
+            if (positionMs <= BACK_RESTARTS_AFTER_MS && party.playback.queueIndex <= 0) return
+            partySyncHolder[0]?.cancelPendingIntent()
+            if (positionMs > BACK_RESTARTS_AFTER_MS) DesktopListenTogether.seek(0L, party.playback.seq)
+            else DesktopListenTogether.previous()
+            return
+        }
         if (positionMs > BACK_RESTARTS_AFTER_MS) {
             playbackEngine.seekTo(0L)
             partySyncHolder[0]?.onLocalIntent()
@@ -1594,8 +1617,11 @@ fun BitChordDesktopApp() {
         DesktopPlaybackEngine(
             onEnded = {
                 selectedSong?.let(DesktopScrobbling::onPlaybackEnded)
+                val party = DesktopListenTogether.state.value
                 if (DesktopSleepTimer.afterTrack.value) {
                     DesktopSleepTimer.cancel()
+                } else if (party.inParty) {
+                    scope.launch { partySyncHolder[0]?.onTrackEnded(party.playback.seq) }
                 } else if (repeatMode == DesktopRepeatMode.ONE) {
                     // Replayed in place. [startSong] makes the track a queue of one, which threw
                     // the rest of the queue away the first time it repeated.
@@ -1634,16 +1660,30 @@ fun BitChordDesktopApp() {
                 // so the queue on screen moves with the song rather than keeping the old one as
                 // "now playing" and the new one as the first thing still to come.
                 val songs = DesktopQueue.adopt(liveQueue.songs, shared.map { it.toDesktopSong() })
-                liveQueue = DesktopQueue(songs, at.coerceIn(songs.indices)).trimmed()
+                liveQueue = DesktopQueue(songs, at.coerceIn(songs.indices))
                 liveQueue.current?.let { song ->
                     selectedSong = song
                     playbackEngine.load(song, playWhenReady = false)
+                    val party = DesktopListenTogether.state.value
+                    if (party.you?.memberId?.let { it == party.playback.startedBy } == true) {
+                        history = (listOf(song) + history.filterNot { it.videoId == song.videoId }).take(50)
+                        persistence.saveHistory(history)
+                        scope.launch { DesktopScrobbling.updateNowPlaying(song) }
+                    }
                 }
             },
             localQueue = { liveQueue.songs to liveQueue.index },
-            applyPartyUpcoming = { upcoming ->
-                val aligned = liveQueue.withPartyUpcoming(upcoming.map { it.toDesktopSong() })
-                if (aligned !== liveQueue) liveQueue = aligned
+            applyPartyQueue = { shared, at ->
+                val wanted = shared.map { it.toDesktopSong() }
+                if (liveQueue.index != at || liveQueue.songs.map { it.videoId to it.queueTier } !=
+                    wanted.map { it.videoId to it.queueTier }
+                ) {
+                    liveQueue = DesktopQueue(DesktopQueue.adopt(liveQueue.songs, wanted), at)
+                }
+                if (at < 0 && selectedSong != null) {
+                    selectedSong = null
+                    playbackEngine.pause()
+                }
             },
             applyPartyAutoplay = { _ ->
                 // The party setting overrides the personal preference only while connected. The
@@ -1665,7 +1705,7 @@ fun BitChordDesktopApp() {
                     selectedSong = stashed.current
                     stashed.current?.let {
                         playbackEngine.load(it, personalPlayingStash, personalPositionStash)
-                    }
+                    } ?: playbackEngine.pause()
                     saveQueue()
                 }
                 personalQueueStash = null
@@ -1680,26 +1720,45 @@ fun BitChordDesktopApp() {
             if (partySyncHolder[0] === partySync) partySyncHolder[0] = null
         }
     }
-    fun togglePlayPauseFromUser() {
-        if (partySync.handleLockedPlayPause()) return
-        playbackEngine.togglePlayPause()
-        partySync.onLocalIntent()
-    }
     fun playFromUser() {
-        if (DesktopListenTogether.state.value.controlsLocked) {
+        val party = DesktopListenTogether.state.value
+        if (party.controlsLocked) {
             if (!playbackEngine.state.value.isPlaying) partySync.handleLockedPlayPause()
             return
         }
-        playbackEngine.play()
-        partySync.onLocalIntent()
+        if (!party.inParty) {
+            playbackEngine.play()
+        } else if (party.playback.track == null) {
+            playNext()
+        } else {
+            partySync.retryTrack(party)
+            if (!party.playback.isPlaying) DesktopListenTogether.play(ifPlaybackSeq = party.playback.seq)
+        }
     }
     fun pauseFromUser() {
-        if (DesktopListenTogether.state.value.controlsLocked) {
+        val party = DesktopListenTogether.state.value
+        if (party.controlsLocked) {
             if (playbackEngine.state.value.isPlaying) partySync.handleLockedPlayPause()
             return
         }
-        playbackEngine.pause()
-        partySync.onLocalIntent()
+        if (!party.inParty) playbackEngine.pause()
+        else if (party.playback.isPlaying) DesktopListenTogether.pause(ifPlaybackSeq = party.playback.seq)
+    }
+    fun togglePlayPauseFromUser() {
+        if (partySync.handleLockedPlayPause()) return
+        val party = DesktopListenTogether.state.value
+        val local = playbackEngine.state.value
+        if (!party.inParty) playbackEngine.togglePlayPause()
+        else if (party.playback.isPlaying && local.error == null) pauseFromUser()
+        else playFromUser()
+    }
+    fun seekPlayer(target: Long) {
+        val party = DesktopListenTogether.state.value
+        if (party.controlsLocked) return
+        val duration = playbackEngine.state.value.durationMs
+        val position = if (duration > 0) target.coerceIn(0L, duration) else target.coerceAtLeast(0L)
+        if (!party.inParty) playbackEngine.seekTo(position)
+        else if (party.playback.track != null) DesktopListenTogether.seek(position, party.playback.seq)
     }
     val mprisController = remember(playbackEngine) {
         DesktopMprisController(
@@ -1728,12 +1787,7 @@ fun BitChordDesktopApp() {
                 volume = value.toFloat().coerceIn(0.0f, 1.0f)
                 persistence.saveString("volume", volume.toString())
             },
-            onSeek = { positionMs ->
-                if (!DesktopListenTogether.state.value.controlsLocked) {
-                    playbackEngine.seekTo(positionMs)
-                    partySync.onLocalIntent()
-                }
-            },
+            onSeek = ::seekPlayer,
         )
     }
     DisposableEffect(mprisController) {
@@ -1750,12 +1804,7 @@ fun BitChordDesktopApp() {
                 onNext = ::playNext,
                 onPrevious = ::playPrevious,
                 onStop = ::pauseFromUser,
-                onSeek = { positionMs ->
-                    if (!DesktopListenTogether.state.value.controlsLocked) {
-                        playbackEngine.seekTo(positionMs)
-                        partySync.onLocalIntent()
-                    }
-                },
+                onSeek = ::seekPlayer,
             ),
         )
         onDispose { DesktopWindowsMedia.stop() }
@@ -1768,12 +1817,7 @@ fun BitChordDesktopApp() {
             toggle = ::togglePlayPauseFromUser,
             next = ::playNext,
             previous = ::playPrevious,
-            seek = { positionMs ->
-                if (!DesktopListenTogether.state.value.controlsLocked) {
-                    playbackEngine.seekTo(positionMs)
-                    partySync.onLocalIntent()
-                }
-            },
+            seek = ::seekPlayer,
         ))
         onDispose { DesktopMacMedia.stop() }
     }
@@ -3165,43 +3209,69 @@ fun BitChordDesktopApp() {
 
     // The queue's edits, for the player's queue and the queue column alike.
     fun removeFromQueue(at: Int) {
-        if (DesktopListenTogether.state.value.controlsLocked) return
+        val party = DesktopListenTogether.state.value
+        if (party.controlsLocked) return
+        if (party.inParty) {
+            if (party.playback.queueSeq != party.queue.seq || at == party.playback.queueIndex) return
+            val track = party.queue.items.getOrNull(at) ?: return
+            if (track.videoId != liveQueue.songs.getOrNull(at)?.videoId) return
+            if (party.supportsQueueStart) {
+                DesktopListenTogether.removeQueueIndex(at, party.queue.seq)
+            } else {
+                val cursor = party.playback.queueIndex
+                val edited = party.queue.items.filterIndexed { index, _ -> index != at }
+                DesktopListenTogether.setQueue(edited, if (at < cursor) cursor - 1 else cursor)
+            }
+            return
+        }
         val edited = liveQueue.removeAt(at)
         if (edited !== liveQueue) {
             liveQueue = edited
             saveQueue()
-            partySyncHolder[0]?.onLocalIntent()
         }
     }
 
     fun moveInQueue(from: Int, to: Int) {
-        if (DesktopListenTogether.state.value.controlsLocked) return
+        val party = DesktopListenTogether.state.value
+        if (party.controlsLocked) return
+        if (party.inParty) {
+            if (party.playback.queueSeq != party.queue.seq ||
+                from <= party.playback.queueIndex || to <= party.playback.queueIndex || from == to
+            ) return
+            val track = party.queue.items.getOrNull(from) ?: return
+            val destination = party.queue.items.getOrNull(to) ?: return
+            if (track.videoId != liveQueue.songs.getOrNull(from)?.videoId ||
+                destination.videoId != liveQueue.songs.getOrNull(to)?.videoId
+            ) return
+            DesktopListenTogether.queueMove(from, to, track.videoId, party.queue.seq)
+            return
+        }
         val edited = liveQueue.move(from, to)
         if (edited !== liveQueue) {
             liveQueue = edited
             saveQueue()
-            partySyncHolder[0]?.onLocalIntent()
         }
     }
 
     // Clears what the listener queued by hand, as the phone's Clear does; the album and AutoPlay
     // stay where they are.
     fun clearQueue() {
-        if (DesktopListenTogether.state.value.controlsLocked) return
+        val party = DesktopListenTogether.state.value
+        if (party.controlsLocked) return
+        if (party.inParty) {
+            if (party.playback.queueSeq != party.queue.seq) return
+            if (party.supportsQueueStart) DesktopListenTogether.clearManualQueue(party.queue.seq)
+            else {
+                val cursor = party.playback.queueIndex
+                val edited = party.queue.items.filterIndexed { at, track -> at <= cursor || track.fromAutoplay }
+                DesktopListenTogether.setQueue(edited, cursor)
+            }
+            return
+        }
         val edited = liveQueue.withoutUserQueue()
         if (edited === liveQueue) return
         liveQueue = edited
         saveQueue()
-        partySyncHolder[0]?.onLocalIntent()
-    }
-
-    fun seekPlayer(target: Long) {
-        if (DesktopListenTogether.state.value.controlsLocked) return
-        val duration = playback.durationMs
-        playbackEngine.seekTo(
-            if (duration > 0) target.coerceIn(0L, duration) else target.coerceAtLeast(0L),
-        )
-        partySyncHolder[0]?.onLocalIntent()
     }
 
     MaterialTheme(

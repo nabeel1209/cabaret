@@ -61,20 +61,26 @@ func (h *Hub) Attach(code, memberId string, conn *websocket.Conn) *SafeConn {
 	return sc
 }
 
-func (h *Hub) Detach(code, memberId string, sc *SafeConn) {
+// Detach reports whether this was still the member's current connection.
+func (h *Hub) Detach(code, memberId string, sc *SafeConn) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	room, ok := h.sockets[code]
-	if !ok {
-		return
+	if !ok || room[memberId] != sc {
+		return false
 	}
-	if room[memberId] == sc {
-		delete(room, memberId)
-	}
+	delete(room, memberId)
 	if len(room) == 0 {
 		delete(h.sockets, code)
 	}
+	return true
+}
+
+func (h *Hub) IsCurrent(code, memberId string, sc *SafeConn) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.sockets[code][memberId] == sc
 }
 
 func (h *Hub) DropParty(code string) {
@@ -160,7 +166,9 @@ func (h *Hub) Broadcast(code string, payload interface{}, skipMemberId string) {
 		wg.Add(1)
 		go func(conn *SafeConn) {
 			defer wg.Done()
-			_ = conn.WriteJSON(payload)
+			if err := conn.WriteJSON(payload); err != nil {
+				_ = conn.Close()
+			}
 		}(sc)
 	}
 	wg.Wait()

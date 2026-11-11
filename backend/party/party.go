@@ -101,6 +101,7 @@ type PlaybackState struct {
 	StartedBy     *string  `json:"startedBy"`
 	StartedByName *string  `json:"startedByName"`
 	AutoplayEnabled bool   `json:"autoplayEnabled"`
+	ended           bool
 }
 
 func NewPlaybackState() *PlaybackState {
@@ -151,6 +152,11 @@ func (p *PlaybackState) Play(memberId *string, positionMs *int64) {
 	if startAt < 0 {
 		startAt = 0
 	}
+	if (p.ended && startAt >= p.PositionMs) ||
+		(p.Track != nil && p.Track.DurationMs != nil && startAt >= *p.Track.DurationMs) {
+		startAt = 0
+	}
+	p.ended = false
 	p.PositionMs = startAt
 	p.IsPlaying = true
 	p.AnchorMs = now + int64(config.PlayLeadMs)
@@ -172,11 +178,17 @@ func (p *PlaybackState) Pause(memberId *string, positionMs *int64) {
 	p.touch(memberId)
 }
 
+func (p *PlaybackState) Finish(memberId *string, positionMs *int64) {
+	p.Pause(memberId, positionMs)
+	p.ended = true
+}
+
 func (p *PlaybackState) Seek(memberId *string, positionMs int64) {
 	if positionMs < 0 {
 		positionMs = 0
 	}
 	p.PositionMs = positionMs
+	p.ended = false
 	lead := int64(0)
 	if p.IsPlaying {
 		lead = int64(config.PlayLeadMs)
@@ -194,6 +206,7 @@ func (p *PlaybackState) SetTrack(
 	memberName *string,
 ) {
 	p.Track = track
+	p.ended = false
 	if positionMs < 0 {
 		positionMs = 0
 	}
@@ -229,7 +242,17 @@ func (p *PlaybackState) SetQueue(memberId *string, queue []*Track, queueIndex in
 			queueIndex = nearestIndexOf(queue, p.Track.VideoId, queueIndex)
 		}
 	}
+	p.replaceQueue(memberId, queue, queueIndex)
+}
 
+// StartQueue replaces the running order and selects its starting track in the
+// same control. The previous track has no bearing on the new queue's index.
+func (p *PlaybackState) StartQueue(memberId *string, queue []*Track, queueIndex int, positionMs int64, playing bool, memberName *string) {
+	p.replaceQueue(memberId, queue, queueIndex)
+	p.SetTrack(memberId, queue[queueIndex], positionMs, playing, &queueIndex, memberName)
+}
+
+func (p *PlaybackState) replaceQueue(memberId *string, queue []*Track, queueIndex int) {
 	if queueIndex >= 0 && queueIndex < len(queue) {
 		pastAndCurrent := queue[:queueIndex+1]
 		endUpcoming := queueIndex + 1 + config.MaxUpcomingQueue
@@ -347,8 +370,25 @@ func (p *PlaybackState) AddUpcoming(memberId *string, tracks []*Track, playNext 
 		return false, "no_tracks"
 	}
 
-	if playNext && p.QueueIndex >= 0 && p.QueueIndex < len(p.Queue) {
-		insertAt := p.QueueIndex + 1
+	// A standalone setTrack from an older client can leave the playing track
+	// outside the queue. Retain it as history when adding the first upcoming track.
+	if p.QueueIndex < 0 && p.Track != nil {
+		p.Queue = append([]*Track{p.Track}, p.Queue...)
+		p.QueueIndex = 0
+	}
+
+	insertAt := len(p.Queue)
+	if playNext {
+		insertAt = p.QueueIndex + 1
+	} else if !toAdd[0].FromAutoplay {
+		for i := p.QueueIndex + 1; i < len(p.Queue); i++ {
+			if p.Queue[i].FromAutoplay {
+				insertAt = i
+				break
+			}
+		}
+	}
+	if insertAt < len(p.Queue) {
 		newQ := make([]*Track, 0, len(p.Queue)+len(toAdd))
 		newQ = append(newQ, p.Queue[:insertAt]...)
 		newQ = append(newQ, toAdd...)
@@ -363,19 +403,21 @@ func (p *PlaybackState) AddUpcoming(memberId *string, tracks []*Track, playNext 
 }
 
 func (p *PlaybackState) RemoveUpcoming(memberId *string, videoId string) bool {
-	match := -1
 	for i, item := range p.Queue {
 		if item.VideoId == videoId {
-			match = i
-			break
+			return p.RemoveQueueIndex(memberId, i)
 		}
 	}
-	if match == -1 || match == p.QueueIndex {
+	return false
+}
+
+func (p *PlaybackState) RemoveQueueIndex(memberId *string, index int) bool {
+	if index < 0 || index >= len(p.Queue) || index == p.QueueIndex {
 		return false
 	}
 
-	p.Queue = append(p.Queue[:match], p.Queue[match+1:]...)
-	if p.QueueIndex > match {
+	p.Queue = append(p.Queue[:index], p.Queue[index+1:]...)
+	if p.QueueIndex > index {
 		p.QueueIndex--
 	}
 	p.touchQueue(memberId)
@@ -383,26 +425,33 @@ func (p *PlaybackState) RemoveUpcoming(memberId *string, videoId string) bool {
 }
 
 func (p *PlaybackState) ClearUpcoming(memberId *string) bool {
-	if p.QueueIndex >= 0 {
-		if len(p.Queue) <= p.QueueIndex+1 {
-			return false
+	return p.ClearUpcomingWithOptions(memberId, false)
+}
+
+func (p *PlaybackState) ClearUpcomingWithOptions(memberId *string, manualOnly bool) bool {
+	size := len(p.Queue)
+	keep := min(size, max(0, p.QueueIndex+1))
+	for _, track := range p.Queue[keep:] {
+		if manualOnly && track.FromAutoplay {
+			p.Queue[keep] = track
+			keep++
 		}
-		p.Queue = p.Queue[:p.QueueIndex+1]
-	} else {
-		if len(p.Queue) == 0 {
-			return false
-		}
-		p.Queue = p.Queue[:0]
 	}
+	if keep == size {
+		return false
+	}
+	clear(p.Queue[keep:])
+	p.Queue = p.Queue[:keep]
 	p.touchQueue(memberId)
 	return true
 }
 
 func (p *PlaybackState) MoveUpcoming(memberId *string, fromIdx, toIdx int, videoId string) bool {
-	if videoId != "" {
+	if videoId != "" && (fromIdx <= p.QueueIndex || fromIdx >= len(p.Queue) ||
+		fromIdx < 0 || p.Queue[fromIdx].VideoId != videoId) {
 		match := -1
-		for i, item := range p.Queue {
-			if item.VideoId == videoId {
+		for i := p.QueueIndex + 1; i < len(p.Queue); i++ {
+			if p.Queue[i].VideoId == videoId {
 				match = i
 				break
 			}
