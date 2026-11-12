@@ -21,7 +21,7 @@ import kotlin.test.assertTrue
 class DesktopPartySyncTest {
 
     @Test
-    fun `party queue publish preserves current autoplay and drops only context tail`() {
+    fun `party queue publish preserves playlist context and autoplay`() {
         val past = Song("past", "Past", "Artist", null, queueTier = QueueTier.CONTEXT)
         val current = Song("current", "Current", "Artist", null, queueTier = QueueTier.AUTOPLAY)
         val contextTail = Song("context", "Context", "Artist", null, queueTier = QueueTier.CONTEXT)
@@ -34,10 +34,11 @@ class DesktopPartySyncTest {
             currentDurationMs = 123_000L,
         )
 
-        assertEquals(listOf("past", "current", "auto"), published.map(PartyTrack::videoId))
+        assertEquals(listOf("past", "current", "context", "auto"), published.map(PartyTrack::videoId))
         assertEquals(1, index)
         assertTrue(published[1].fromAutoplay, "the current AutoPlay item must remain marked")
-        assertTrue(published[2].fromAutoplay, "the AutoPlay tail must be sent to the server")
+        assertFalse(published[2].fromAutoplay, "playlist context must remain distinct from AutoPlay")
+        assertTrue(published[3].fromAutoplay, "the AutoPlay tail must be sent to the server")
         assertEquals(123_000L, published[1].durationMs)
     }
 
