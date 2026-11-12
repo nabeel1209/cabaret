@@ -7,8 +7,11 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: desktop-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   desktop:
@@ -113,6 +116,7 @@ jobs:
             desktopApp/build/compose/binaries/main/exe/*.exe
             desktopApp/build/distributions/*-windows-portable.zip
           if-no-files-found: error
+          overwrite: true
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -120,3 +124,63 @@ jobs:
           path: |
             **/build/reports/tests/
             desktopApp/build/reports/desktop-smoke/
+
+  release:
+    name: Publish desktop release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: desktop
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: BitChord-*
+          path: artifacts
+      - name: Prepare release assets
+        shell: bash
+        run: |
+          shopt -s globstar nullglob
+          mkdir -p release
+
+          stage_packages() {
+            local runner=$1 platform=$2 format filename
+            shift 2
+            for format in "$@"; do
+              local packages=(artifacts/BitChord-"$runner"/**/*."$format")
+              if [[ ${#packages[@]} -ne 1 || ! -s ${packages[0]} ]]; then
+                echo "Expected one nonempty .$format package from $runner." >&2
+                return 1
+              fi
+              filename=${packages[0]##*/}
+              if [[ $format != zip ]]; then
+                filename=${filename%.*}-$platform.$format
+              fi
+              mv "${packages[0]}" "release/$filename"
+            done
+          }
+
+          stage_packages windows-2025 windows-x64 msi exe zip
+          stage_packages macos-15 macos-arm64 dmg pkg
+          stage_packages macos-15-intel macos-x64 dmg pkg
+          stage_packages ubuntu-22.04 linux-x64 deb rpm
+      - name: Publish GitHub prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="desktop-$GITHUB_RUN_NUMBER-${GITHUB_SHA:0:7}"
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+            if [[ $draft == false ]]; then
+              echo "Desktop release $tag is already published."
+              exit 0
+            fi
+          else
+            notes="Automated desktop build from [\`main\` at \`${GITHUB_SHA:0:7}\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA)."
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease \
+              --title "BitChord Desktop build $GITHUB_RUN_NUMBER" --notes "$notes"
+          fi
+
+          gh release upload "$tag" release/* --clobber
+          gh release edit "$tag" --draft=false

@@ -90,6 +90,12 @@ and checks that the launcher opens a window on a virtual display. On Windows
 it installs the MSI and checks that the application survives startup. The
 workflow uploads the packages as build artifacts.
 
+Each push to `main` also publishes a desktop prerelease in the repository's
+GitHub Releases once all four builds pass. Download the `.msi`, `.exe` or
+portable ZIP for Windows x64, the `.dmg` or `.pkg` for your Mac's architecture,
+or the `.deb` or `.rpm` for Linux x64. Each prerelease links to the commit it was
+built from.
+
 For interactive verification on each target OS, resize or snap the app, open
 Settings and Now Playing, sign in, play a track, seek, and confirm sound and
 system media controls. Test the RPM on an RPM-based distribution and check
