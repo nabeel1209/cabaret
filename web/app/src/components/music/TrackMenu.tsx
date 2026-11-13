@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, ListEnd, ListPlus, ListStart, MoreHorizontal, Star } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
-import { Menu, MenuHeader, MenuItem, MenuSeparator, type MenuPlacement } from '@/components/Menu';
+import { useState } from 'react';
+import { Menu, MenuHeader, MenuItem, MenuSeparator, useMenuTrigger, type MenuPlacement } from '@/components/Menu';
 import {
   useAddToPlaylist,
   useLikeStatus,
@@ -102,40 +102,31 @@ function TrackMenuItems({ track, onClose }: { track: Track; onClose: () => void 
  */
 export function TrackMenu({
   track,
+  menu,
   className,
   placement,
-  onOpenChange,
 }: {
   track: Track;
+  menu: ReturnType<typeof useMenuTrigger>;
   className?: string;
   /** Where the menu opens from the button; the player's sit at the bottom of the window. */
   placement?: MenuPlacement;
-  /** Told when the menu opens and closes; most mounts don't need to know. */
-  onOpenChange?: (open: boolean) => void;
 }) {
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const close = useCallback(() => setAnchor(null), []);
-  useEffect(() => {
-    onOpenChange?.(anchor !== null);
-  }, [anchor, onOpenChange]);
+  const { origin, close, trigger } = menu;
+  const open = origin !== null;
   return (
     <>
       <button
         className={className}
         aria-label={`More options for ${track.title}`}
-        aria-haspopup="menu"
-        aria-expanded={anchor !== null}
-        data-open={anchor !== null || undefined}
-        onClick={(event) => {
-          event.stopPropagation();
-          setAnchor(anchor ? null : event.currentTarget);
-        }}
+        data-open={open || undefined}
+        {...trigger}
         onDoubleClick={(event) => event.stopPropagation()}
       >
         <MoreHorizontal size={18} strokeWidth={2} />
       </button>
-      {anchor && (
-        <Menu anchor={anchor} placement={placement} onClose={close} label={track.title}>
+      {origin && (
+        <Menu {...origin} placement={placement} onClose={close} label={track.title}>
           <TrackMenuItems track={track} onClose={close} />
         </Menu>
       )}

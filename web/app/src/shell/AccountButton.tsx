@@ -1,6 +1,5 @@
 import { ArrowUpRight, ChevronsUpDown, Link2, RefreshCw, UserRound } from 'lucide-react';
-import { useCallback, useState } from 'react';
-import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
+import { Menu, MenuHeader, MenuItem, MenuSeparator, useMenuTrigger } from '@/components/Menu';
 import { useRefreshYtAuth, useSelectChannel, useSetConnected, useYtAuth } from '@/extension/useYtAuth';
 
 const SIGN_IN_URL = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https://music.youtube.com/';
@@ -34,8 +33,7 @@ export function AccountButton() {
   const select = useSelectChannel();
   const connect = useSetConnected();
   const refresh = useRefreshYtAuth();
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const close = useCallback(() => setAnchor(null), []);
+  const { origin, close, trigger } = useMenuTrigger();
 
   if (status.state !== 'ready') return null;
   const { auth } = status;
@@ -78,17 +76,15 @@ export function AccountButton() {
       <button
         // Signed in: a 24px avatar and the name, opening the account menu.
         className="flex w-full min-w-0 items-center gap-2 rounded-nav px-1 py-1.5 text-start type-body-reduced text-primary hover:bg-quinary focus-visible:bg-quinary aria-expanded:bg-quinary sidebar-collapsed:justify-center"
-        aria-haspopup="menu"
-        aria-expanded={anchor !== null}
         data-tooltip={active.name}
-        onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
+        {...trigger}
       >
         <Avatar src={active.avatarUrl} name={active.name} size={24} />
         <span className="min-w-0 flex-1 truncate sidebar-collapsed:sr-only">{active.name}</span>
         {multiple && <ChevronsUpDown size={14} strokeWidth={2} className="flex-none text-secondary sidebar-collapsed:hidden" />}
       </button>
-      {anchor && (
-        <Menu anchor={anchor} placement="above-start" onClose={close} label="Account">
+      {origin && (
+        <Menu {...origin} placement="above-start" onClose={close} label="Account">
           {auth.accounts.map((account) => (
             <div key={account.authUser} role="group" aria-label={account.email ?? account.name}>
               <MenuHeader>{account.email ?? account.name}</MenuHeader>

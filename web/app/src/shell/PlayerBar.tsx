@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useMenuTrigger } from '@/components/Menu';
 import {
   BackwardIcon,
   ForwardIcon,
@@ -45,6 +46,7 @@ export function PlayerBar() {
   const repeat = usePlayer((s) => s.repeat);
   const { togglePlay, next, previous, toggleShuffle, cycleRepeat } = usePlayer.getState();
   const [volumeOpen, setVolumeOpen] = useState(false);
+  const menu = useMenuTrigger();
 
   return (
     // The side panel overlays the page; the pill re-centres in what's left.
@@ -82,7 +84,7 @@ export function PlayerBar() {
           </button>
         </div>
 
-        <div className="h-full min-w-0 px-4">
+        <div className="h-full min-w-0 px-4" onContextMenu={track ? menu.onContextMenu : undefined}>
           <Lcd />
         </div>
 
@@ -95,7 +97,7 @@ export function PlayerBar() {
           }}
         >
           <FavoriteButton videoId={videoId} className={fading} />
-          {track && <TrackMenu track={track} className={fading} placement="above-end" />}
+          {track && <TrackMenu track={track} menu={menu} className={fading} placement="above-end" />}
           {/* Always here: the panel itself says whether this track has lyrics, and from where. */}
           <button className={fading} aria-label="Lyrics" aria-pressed={sidePanel === 'lyrics'} onClick={() => toggleSidePanel('lyrics')}>
             {sidePanel === 'lyrics' ? <LyricsActiveIcon size={18} /> : <LyricsIcon size={18} />}

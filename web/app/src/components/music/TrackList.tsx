@@ -1,6 +1,7 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useRef, useState } from 'react';
 import { PrefetchLink } from '@/components/PrefetchLink';
+import { useMenuTrigger } from '@/components/Menu';
 import { PauseIcon, PlayIcon } from '@/components/icons/Transport';
 import type { ArtistRef, Track } from '@/data/music/types';
 import { usePlayer } from '@/state/player';
@@ -97,6 +98,7 @@ function Row({ track, variant, position, fallbackArtwork, onPlayRow }: RowProps)
   const playing = usePlayer((s) => s.nowPlaying?.videoId === track.videoId && (s.status === 'playing' || s.status === 'buffering'));
   const togglePlay = usePlayer((s) => s.togglePlay);
   const unavailable = track.unavailable;
+  const menu = useMenuTrigger();
   const onPlay = () => (unavailable ? undefined : current ? togglePlay() : onPlayRow());
 
   return (
@@ -107,6 +109,7 @@ function Row({ track, variant, position, fallbackArtwork, onPlayRow }: RowProps)
       data-unavailable={unavailable}
       title={unavailable === 'matching' ? 'Looking for this on YouTube Music…' : unavailable === 'missing' ? 'Not found on YouTube Music' : undefined}
       onDoubleClick={onPlay}
+      onContextMenu={unavailable ? undefined : menu.onContextMenu}
     >
       <div className={`${cell} gap-3`}>
         <div className={`relative grid w-10 shrink-0 place-items-center${variant === 'playlist' ? ' ms-[7px]' : ''}`}>
@@ -188,6 +191,7 @@ function Row({ track, variant, position, fallbackArtwork, onPlayRow }: RowProps)
         {!unavailable && (
           <TrackMenu
             track={track}
+            menu={menu}
             className="absolute end-2.5 hidden size-7 place-items-center rounded-full text-key group-focus-within/row:grid group-hover/row:grid hover:bg-quinary data-open:grid"
           />
         )}

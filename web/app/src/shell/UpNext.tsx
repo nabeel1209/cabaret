@@ -1,7 +1,7 @@
 import { party, useParty } from '@/party/listenTogether';
 import { Infinity as InfinityIcon, MoreHorizontal, X } from 'lucide-react';
-import { useCallback, useState } from 'react';
-import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
+import { useState } from 'react';
+import { Menu, MenuHeader, MenuItem, MenuSeparator, useMenuTrigger } from '@/components/Menu';
 import { Artwork } from '@/components/music/Artwork';
 import { formatDuration } from '@/components/music/links';
 import { autoplaySectionStart, upcomingUserQueueIndices, type QueueEntry } from '@/playback/queue/timeline';
@@ -27,9 +27,8 @@ function Row({
   dragging: boolean;
 }) {
   const { jumpTo, removeAt, playNext } = usePlayer.getState();
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const { origin, close, trigger, onContextMenu } = useMenuTrigger();
   const [over, setOver] = useState(false);
-  const close = useCallback(() => setAnchor(null), []);
   const { track } = entry;
 
   return (
@@ -53,6 +52,7 @@ function Row({
         onDropAt(at);
       }}
       onDoubleClick={() => jumpTo(at)}
+      onContextMenu={onContextMenu}
     >
       <div className="relative size-10">
         <Artwork src={track.thumbnail} displayWidth={40} radius="var(--radius-artwork-small)" />
@@ -72,17 +72,17 @@ function Row({
       <div className="relative grid items-center justify-items-end">
         <span className="type-body tabular-nums text-secondary group-hover/row:invisible group-has-[[data-open]]/row:invisible">{formatDuration(track.durationSec)}</span>
         <button
-          className="absolute inset-y-0 right-0 my-auto hidden size-7 place-items-center rounded-full text-key group-hover/row:grid data-open:grid"
+          className="absolute inset-y-0 right-0 my-auto grid size-7 place-items-center rounded-full text-key opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-open:opacity-100"
           aria-label={`More options for ${track.title}`}
-          aria-haspopup="menu"
-          data-open={anchor !== null || undefined}
-          onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
+          data-open={origin !== null || undefined}
+          {...trigger}
+          onDoubleClick={(event) => event.stopPropagation()}
         >
           <MoreHorizontal size={16} />
         </button>
       </div>
-      {anchor && (
-        <Menu anchor={anchor} onClose={close} label={track.title}>
+      {origin && (
+        <Menu {...origin} onClose={close} label={track.title}>
           <MenuItem onSelect={() => (close(), jumpTo(at))}>Play Now</MenuItem>
           <MenuItem
             onSelect={() => {
@@ -121,9 +121,8 @@ export function UpNext() {
   const crossfadeSec = usePlayer((s) => s.crossfadeSec);
   const automix = usePlayer((s) => s.automix);
   const { clearUpNext, setAutoplay, setCrossfade, setAutomix, move } = usePlayer.getState();
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const { origin, close, trigger } = useMenuTrigger();
   const [dragFrom, setDragFrom] = useState<number | null>(null);
-  const close = useCallback(() => setAnchor(null), []);
 
   const tiers = queue.map((e) => e.tier);
   const autoplayAt = autoplaySectionStart(tiers, index);
@@ -166,11 +165,11 @@ export function UpNext() {
         >
           <InfinityIcon size={16} strokeWidth={2.4} />
         </button>
-        <button className={square} aria-label="Playback options" aria-haspopup="menu" onClick={(e) => setAnchor(e.currentTarget)}>
+        <button className={square} aria-label="Playback options" {...trigger}>
           <MoreHorizontal size={16} />
         </button>
-        {anchor && (
-          <Menu anchor={anchor} onClose={close} label="Playback options">
+        {origin && (
+          <Menu {...origin} onClose={close} label="Playback options">
             <MenuHeader>Crossfade</MenuHeader>
             {CROSSFADE_CHOICES.map((seconds) => (
               <MenuItem key={seconds} checked={!automix && crossfadeSec === seconds} onSelect={() => (close(), setCrossfade(seconds))}>

@@ -1,6 +1,7 @@
 import { Maximize, Minimize, X } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router';
+import { useMenuTrigger } from '@/components/Menu';
 import {
   BackwardIcon,
   ForwardIcon,
@@ -157,6 +158,7 @@ export function FullScreenPlayer() {
   const picked = useRef(false);
   const [idle, setIdle] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
+  const menu = useMenuTrigger();
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const browserFullScreen = useBrowserFullScreen();
   const close = useRef<HTMLButtonElement>(null);
@@ -293,6 +295,7 @@ export function FullScreenPlayer() {
             className={`relative w-(--art) rounded-[10px] transition-[scale] duration-450 ease-[cubic-bezier(0.34,1.3,0.64,1)] motion-reduce:transition-none${
               video ? ' aspect-video overflow-hidden bg-black' : ' aspect-square'
             }${playing ? '' : ' scale-92'}${column ? ' max-md:hidden' : ''}${theater ? ' hidden' : ''}`}
+            onContextMenu={track ? menu.onContextMenu : undefined}
           >
             {nowPlaying.artworkUrl && (
               <>
@@ -331,7 +334,7 @@ export function FullScreenPlayer() {
 
           <div className={`flex items-center gap-3${theater ? '' : ' mt-[clamp(20px,3.2vh,32px)]'}${column ? ' max-md:mt-0' : ''}`}>
             {/* As the mini player's: the title opens the album, each credited name its artist. */}
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5" onContextMenu={track ? menu.onContextMenu : undefined}>
               <div className="flex min-w-0 items-center">
                 <PageLink
                   className={`min-w-0 max-w-full self-start truncate type-[600_17px/22px] ${pageLink}`}
@@ -365,6 +368,7 @@ export function FullScreenPlayer() {
             {track && (
               <TrackMenu
                 track={track}
+                menu={menu}
                 className="grid size-8 flex-none place-items-center rounded-full bg-quinary text-primary hover:bg-quaternary"
                 placement="above-end"
               />

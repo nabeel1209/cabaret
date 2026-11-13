@@ -1,6 +1,5 @@
 import { ChevronsUpDown } from 'lucide-react';
-import { useCallback, useState } from 'react';
-import { Menu, MenuItem } from './Menu';
+import { Menu, MenuItem, useMenuTrigger } from './Menu';
 
 export interface SelectOption<T> {
   value: T;
@@ -24,23 +23,20 @@ interface SelectProps<T> {
  * Inside a settings row's <label>, a click anywhere on the row opens it.
  */
 export function Select<T extends string | number>({ value, options, onChange, label }: SelectProps<T>) {
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const close = useCallback(() => setAnchor(null), []);
+  const { origin, close, trigger } = useMenuTrigger();
   const current = options.find((o) => o.value === value);
   return (
     <>
       <button
         type="button"
         className="inline-flex max-w-[240px] min-w-0 flex-none cursor-pointer items-center gap-1.5 rounded-[6px] bg-quaternary py-[3px] ps-2.5 pe-1.5 type-body text-primary transition-[background-color] duration-100 hover:brightness-125 aria-expanded:brightness-125"
-        aria-haspopup="menu"
-        aria-expanded={anchor !== null}
-        onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
+        {...trigger}
       >
         <span className="min-w-0 truncate">{current?.label ?? ''}</span>
         <ChevronsUpDown size={13} strokeWidth={2.4} className="flex-none text-secondary" />
       </button>
-      {anchor && (
-        <Menu anchor={anchor} onClose={close} label={label} matchWidth>
+      {origin && (
+        <Menu {...origin} onClose={close} label={label} matchWidth>
           {options.map((o) => (
             <MenuItem
               key={String(o.value)}
@@ -48,7 +44,7 @@ export function Select<T extends string | number>({ value, options, onChange, la
               onSelect={() => {
                 close();
                 if (o.value !== value) onChange(o.value);
-                anchor.focus();
+                origin.anchor.focus({ preventScroll: true });
               }}
             >
               {o.label}

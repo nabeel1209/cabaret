@@ -1,12 +1,56 @@
 import { Check } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 export type MenuPlacement = 'above-start' | 'above-end' | 'below-end';
 
-interface MenuProps {
-  /** The element the menu opens from. */
+interface MenuOrigin {
   anchor: HTMLElement;
+  point?: { x: number; y: number };
+  returnFocus?: HTMLElement;
+}
+
+/** Shared by the options button and the surrounding item, if it has one. */
+export function useMenuTrigger() {
+  const [origin, setOrigin] = useState<MenuOrigin | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => setOrigin(null), []);
+  const ref = useCallback((element: HTMLButtonElement | null) => {
+    button.current = element;
+    if (!element) close();
+  }, [close]);
+
+  const onContextMenu = (event: MouseEvent<HTMLElement>) => {
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const focused = document.activeElement;
+    const returnFocus = focused instanceof HTMLElement && event.currentTarget.contains(focused)
+      ? focused
+      : undefined;
+    setOrigin({
+      anchor: button.current ?? event.currentTarget,
+      point: event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined,
+      returnFocus,
+    });
+  };
+
+  const trigger = {
+    ref,
+    'aria-haspopup': 'menu' as const,
+    'aria-expanded': origin !== null,
+    onContextMenu,
+    onClick: (event: MouseEvent<HTMLButtonElement>) => {
+      event.stopPropagation();
+      const anchor = event.currentTarget;
+      setOrigin((previous) => (previous ? null : { anchor }));
+    },
+  };
+
+  return { origin, close, trigger, onContextMenu };
+}
+
+interface MenuProps extends MenuOrigin {
   placement?: MenuPlacement;
   onClose: () => void;
   label: string;
@@ -20,11 +64,31 @@ interface MenuProps {
  * items, hairline separators, red for destructive items. Closes on Escape, a
  * click outside, or a scroll of the page under it.
  */
-export function Menu({ anchor, placement = 'below-end', onClose, label, matchWidth, children }: MenuProps) {
+export function Menu({ anchor, point, returnFocus = anchor, placement = 'below-end', onClose, label, matchWidth, children }: MenuProps) {
   const panel = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<React.CSSProperties>({ visibility: 'hidden' });
+  const positioned = position.visibility !== 'hidden';
 
   useLayoutEffect(() => {
+    if (point && panel.current) {
+      const element = panel.current;
+      const positionAtPointer = () => {
+        const inset = 8;
+        const width = document.documentElement.clientWidth;
+        const height = window.innerHeight;
+        const left = point.x + element.offsetWidth <= width - inset ? point.x : point.x - element.offsetWidth;
+        const top = point.y + element.offsetHeight <= height - inset ? point.y : point.y - element.offsetHeight;
+        setPosition({
+          left: Math.max(inset, Math.min(left, width - element.offsetWidth - inset)),
+          top: Math.max(inset, Math.min(top, height - element.offsetHeight - inset)),
+          maxHeight: height - 2 * inset,
+        });
+      };
+      positionAtPointer();
+      const observer = new ResizeObserver(positionAtPointer);
+      observer.observe(element);
+      return () => observer.disconnect();
+    }
     const rect = anchor.getBoundingClientRect();
     const gap = 6;
     const width = matchWidth ? { minWidth: rect.width } : {};
@@ -41,15 +105,19 @@ export function Menu({ anchor, placement = 'below-end', onClose, label, matchWid
               ...width,
             },
     );
-  }, [anchor, placement, matchWidth]);
+  }, [anchor, point, placement, matchWidth]);
+
+  useLayoutEffect(() => {
+    if (positioned) panel.current?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
+  }, [anchor, point, positioned]);
 
   useEffect(() => {
-    panel.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         event.stopPropagation();
         onClose();
-        anchor.focus();
+        returnFocus.focus({ preventScroll: true });
       } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
         const items = [...(panel.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? [])];
@@ -61,30 +129,48 @@ export function Menu({ anchor, placement = 'below-end', onClose, label, matchWid
     const onScroll = (event: Event) => {
       if (!panel.current?.contains(event.target as Node)) onClose();
     };
+    const closeOutside = (event: Event) => {
+      const target = event.target as Node;
+      if (panel.current?.contains(target) || anchor.contains(target)) return;
+      // A click dismisses the menu without activating a control underneath it.
+      // A right-click can open another item's menu in the same gesture.
+      if (event.type === 'click') {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      onClose();
+    };
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('scroll', onScroll, true);
+    document.addEventListener('click', closeOutside, true);
+    document.addEventListener('contextmenu', closeOutside, true);
     window.addEventListener('resize', onClose);
     return () => {
       document.removeEventListener('keydown', onKey, true);
       document.removeEventListener('scroll', onScroll, true);
+      document.removeEventListener('click', closeOutside, true);
+      document.removeEventListener('contextmenu', closeOutside, true);
       window.removeEventListener('resize', onClose);
     };
-  }, [anchor, onClose]);
+  }, [anchor, onClose, returnFocus]);
 
   return createPortal(
-    <>
-      <div className="fixed inset-0 z-[calc(var(--z-contextual-menus)-1)]" onPointerDown={onClose} aria-hidden="true" />
-      <div
-        ref={panel}
-        // Apple's amp-contextual-menu (report §8).
-        className="fixed z-(--z-contextual-menus) max-w-[300px] min-w-[185px] animate-menu-in overflow-y-auto rounded-[10px] bg-thick-material p-[5px] shadow-[0_0_0_0.5px_var(--vibrantDivider),0_10px_40px_var(--glassMaterialShadowColor)] [backdrop-filter:saturate(2.2)_blur(32px)]"
-        style={position}
-        role="menu"
-        aria-label={label}
-      >
-        {children}
-      </div>
-    </>,
+    <div
+      ref={panel}
+      // Apple's amp-contextual-menu (report §8).
+      className="fixed z-(--z-contextual-menus) max-w-[min(300px,calc(100vw-16px))] min-w-[min(185px,calc(100vw-16px))] animate-menu-in overflow-y-auto rounded-[10px] bg-thick-material p-[5px] shadow-[0_0_0_0.5px_var(--vibrantDivider),0_10px_40px_var(--glassMaterialShadowColor)] [backdrop-filter:saturate(2.2)_blur(32px)]"
+      style={position}
+      role="menu"
+      aria-label={label}
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
+      {children}
+    </div>,
     document.body,
   );
 }

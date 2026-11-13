@@ -1,6 +1,7 @@
 import { Search, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { useMenuTrigger } from '@/components/Menu';
 import { useSuggestions } from '@/data/music/queries';
 import type { MusicItem } from '@/data/music/types';
 import { Artwork } from './Artwork';
@@ -28,11 +29,15 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
   // the dropdown under the open menu. While a menu is open the blur close is
   // held off; when the menu closes, its pick is done, so the dropdown
   // closes with it.
-  const menuOpen = useRef(false);
-  const onMenuOpenChange = useCallback((isOpen: boolean) => {
-    const wasOpen = menuOpen.current;
-    menuOpen.current = isOpen;
-    if (!isOpen && wasOpen) setOpen(false);
+  const openMenus = useRef(new Set<string>());
+  const onMenuOpenChange = useCallback((id: string, isOpen: boolean) => {
+    if (isOpen) {
+      openMenus.current.add(id);
+    } else {
+      openMenus.current.delete(id);
+      // One right-click can close a suggestion menu and open another.
+      setTimeout(() => { if (openMenus.current.size === 0) setOpen(false); }, 0);
+    }
   }, []);
 
   useEffect(() => setValue(initial), [initial]);
@@ -44,7 +49,7 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
   const showList = open && value.trim().length > 0 && options.length > 0;
 
   const pick = (option: Option | undefined) => {
-    if (menuOpen.current) return;
+    if (openMenus.current.size > 0) return;
     setOpen(false);
     setActive(-1);
     if (!option) return onSearch(value.trim());
@@ -87,7 +92,7 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
             setActive(-1);
           }}
           onFocus={() => setOpen(true)}
-          onBlur={() => setTimeout(() => { if (!menuOpen.current) setOpen(false); }, 120)}
+          onBlur={() => setTimeout(() => { if (openMenus.current.size === 0) setOpen(false); }, 120)}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') {
               e.preventDefault();
@@ -121,54 +126,17 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
           className="absolute top-[calc(100%+3px)] left-0 z-(--z-contextual-menus) max-h-[min(700px,70vh)] w-[302px] overflow-y-auto rounded-[9px] border border-[#00000033] bg-thick-material py-1.5 shadow-[inset_0_0_0_1px_#ffffff33,0_8px_40px_#0000008c] [backdrop-filter:blur(60px)_saturate(2.2)]"
           role="listbox"
         >
-          {options.map((option, i) => {
-            const item = option.kind === 'item' ? option.item : null;
-            const playable = item !== null && (item.kind === 'song' || item.kind === 'video');
-            return (
-            <li
+          {options.map((option, i) => (
+            <SuggestionRow
               key={option.kind === 'query' ? `q-${option.text}` : `i-${option.item.id}`}
               id={`${listId}-${i}`}
-              role="option"
-              aria-selected={i === active}
-              className={option.kind === 'query' ? hint : `${lockup} ${playable ? lockupMenuCols : lockupCols}`}
-              data-active={i === active || undefined}
-              onMouseDown={(e) => e.preventDefault()}
-              onMouseEnter={() => setActive(i)}
-              onClick={() => pick(option)}
-            >
-              {option.kind === 'query' ? (
-                <>
-                  <Search size={13} strokeWidth={2.4} aria-hidden="true" />
-                  <span className="truncate">
-                    <span className="text-primary group-data-active/option:text-white">{option.typed}</span>
-                    <span>{option.rest}</span>
-                  </span>
-                </>
-              ) : (
-                <>
-                  <div className="w-[46px]">
-                    <Artwork
-                      src={option.item.thumbnail}
-                      displayWidth={46}
-                      radius={option.item.kind === 'artist' ? '50%' : 'var(--radius-artwork-small)'}
-                    />
-                  </div>
-                  <div className="flex min-w-0 flex-col">
-                    <span className="truncate type-body">{option.item.title}</span>
-                    <span className="mt-px truncate type-callout text-secondary group-data-active/option:text-white">{option.item.subtitle || kindLabel(option.item.kind)}</span>
-                  </div>
-                  {playable && item && (
-                    <TrackMenu
-                      track={toTrack(item)}
-                      onOpenChange={onMenuOpenChange}
-                      className="grid size-7 place-items-center rounded-full text-secondary opacity-0 transition-opacity duration-100 ease-in group-hover/option:opacity-100 group-data-active/option:text-white focus-visible:opacity-100 hover:bg-quinary group-data-active/option:hover:bg-white/20 data-open:opacity-100"
-                    />
-                  )}
-                </>
-              )}
-            </li>
-            );
-          })}
+              option={option}
+              active={i === active}
+              onActivate={() => setActive(i)}
+              onPick={() => pick(option)}
+              onMenuOpenChange={onMenuOpenChange}
+            />
+          ))}
         </ul>
       )}
     </div>
@@ -181,6 +149,76 @@ const hint = `${optionRow} grid grid-cols-[16px_minmax(0,1fr)] items-center p-1 
 const lockup = `${optionRow} mt-1.5 grid items-center gap-x-2.5 p-1.5`;
 const lockupCols = 'grid-cols-[46px_minmax(0,1fr)]';
 const lockupMenuCols = 'grid-cols-[46px_minmax(0,1fr)_auto]';
+
+function SuggestionRow({
+  id,
+  option,
+  active,
+  onActivate,
+  onPick,
+  onMenuOpenChange,
+}: {
+  id: string;
+  option: Option;
+  active: boolean;
+  onActivate: () => void;
+  onPick: () => void;
+  onMenuOpenChange: (id: string, open: boolean) => void;
+}) {
+  const item = option.kind === 'item' ? option.item : null;
+  const playable = item !== null && (item.kind === 'song' || item.kind === 'video');
+  const menu = useMenuTrigger();
+  const menuOpen = menu.origin !== null;
+  useEffect(() => {
+    if (!menuOpen) return;
+    onMenuOpenChange(id, true);
+    return () => onMenuOpenChange(id, false);
+  }, [id, menuOpen, onMenuOpenChange]);
+  return (
+    <li
+      id={id}
+      role="option"
+      aria-selected={active}
+      className={option.kind === 'query' ? hint : `${lockup} ${playable ? lockupMenuCols : lockupCols}`}
+      data-active={active || undefined}
+      onMouseDown={(e) => e.preventDefault()}
+      onMouseEnter={onActivate}
+      onClick={onPick}
+      onContextMenu={playable ? menu.onContextMenu : undefined}
+    >
+      {option.kind === 'query' ? (
+        <>
+          <Search size={13} strokeWidth={2.4} aria-hidden="true" />
+          <span className="truncate">
+            <span className="text-primary group-data-active/option:text-white">{option.typed}</span>
+            <span>{option.rest}</span>
+          </span>
+        </>
+      ) : (
+        <>
+          <div className="w-[46px]">
+            <Artwork
+              src={option.item.thumbnail}
+              displayWidth={46}
+              radius={option.item.kind === 'artist' ? '50%' : 'var(--radius-artwork-small)'}
+            />
+          </div>
+          <div className="flex min-w-0 flex-col">
+            <span className="truncate type-body">{option.item.title}</span>
+            <span className="mt-px truncate type-callout text-secondary group-data-active/option:text-white">{option.item.subtitle || kindLabel(option.item.kind)}</span>
+          </div>
+          {playable && item && (
+            <TrackMenu
+              track={toTrack(item)}
+              menu={menu}
+              className="grid size-7 place-items-center rounded-full text-secondary opacity-0 transition-opacity duration-100 ease-in group-hover/option:opacity-100 group-data-active/option:text-white focus-visible:opacity-100 hover:bg-quinary group-data-active/option:hover:bg-white/20 data-open:opacity-100"
+            />
+          )}
+        </>
+      )}
+    </li>
+  );
+}
 
 function kindLabel(kind: MusicItem['kind']): string {
   return { song: 'Song', video: 'Video', album: 'Album', playlist: 'Playlist', 'spotify-playlist': 'Spotify Playlist', artist: 'Artist', episode: 'Episode', podcast: 'Podcast', unknown: '' }[kind];

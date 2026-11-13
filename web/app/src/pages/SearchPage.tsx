@@ -1,4 +1,5 @@
 import { useSearchParams } from 'react-router';
+import { useMenuTrigger } from '@/components/Menu';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { Artwork } from '@/components/music/Artwork';
 import { CategoryTiles } from '@/components/music/CategoryTiles';
@@ -55,6 +56,7 @@ const topText = 'flex min-w-0 flex-col gap-0.5';
 function TopResult({ item }: { item: MusicItem }) {
   const href = hrefFor(item);
   const playable = item.kind === 'song' || item.kind === 'video';
+  const menu = useMenuTrigger();
   const body = (
     <>
       <div className="w-[90px]">
@@ -69,7 +71,7 @@ function TopResult({ item }: { item: MusicItem }) {
     </>
   );
   return (
-    <div className={topCard}>
+    <div className={topCard} onContextMenu={playable ? menu.onContextMenu : undefined}>
       {href ? (
         <PrefetchLink to={href} className={top}>
           {body}
@@ -79,7 +81,7 @@ function TopResult({ item }: { item: MusicItem }) {
           {body}
         </button>
       )}
-      {playable && <TrackMenu track={toTrack(item)} className={topMenu} />}
+      {playable && <TrackMenu track={toTrack(item)} menu={menu} className={topMenu} />}
     </div>
   );
 }
