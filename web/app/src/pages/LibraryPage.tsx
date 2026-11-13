@@ -45,7 +45,7 @@ export default function LibraryPage() {
     <PageHeader title={title} action={
       <Link
         to="/spotify/import"
-        className="inline-flex min-h-9 items-center gap-2 rounded-pill bg-key px-4 type-body-emphasized text-page hover:bg-key-rollover focus-visible:bg-key-rollover"
+        className="primary-action"
       >
         <ListPlus size={17} aria-hidden="true" />
         Import from Spotify

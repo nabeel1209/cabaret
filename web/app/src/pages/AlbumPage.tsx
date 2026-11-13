@@ -6,8 +6,6 @@ import { LoadError, NeedsExtension } from '@/components/music/States';
 import { TrackList } from '@/components/music/TrackList';
 import { useAlbumMotion } from '@/data/apple/motionArt';
 import { useAlbum, useYouTubeReady } from '@/data/music/queries';
-import { useArtworkColor } from '@/lib/artworkColor';
-import { usePageTint } from '@/lib/usePageTint';
 import { AlbumSkeleton } from '@/skeletons/PageSkeletons';
 import { detailFooter } from './pageStyles';
 
@@ -16,7 +14,6 @@ export default function AlbumPage() {
   const id = decodeURIComponent(useParams().id ?? '');
   const { missing } = useYouTubeReady();
   const album = useAlbum(id);
-  usePageTint(useArtworkColor(album.data?.thumbnail));
   const motion = useAlbumMotion(album.data?.title, album.data?.artists.map((a) => a.name).join(', '));
 
   if (missing) return <NeedsExtension />;

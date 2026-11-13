@@ -5,8 +5,6 @@ import { playList, shuffleList } from '@/components/music/play';
 import { LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
 import { TrackList } from '@/components/music/TrackList';
 import { usePlaylist, useYouTubeReady } from '@/data/music/queries';
-import { useArtworkColor } from '@/lib/artworkColor';
-import { usePageTint } from '@/lib/usePageTint';
 import { PlaylistSkeleton } from '@/skeletons/PageSkeletons';
 import { detailFooter } from './pageStyles';
 
@@ -16,7 +14,6 @@ export default function PlaylistPage() {
   const { missing } = useYouTubeReady();
   const playlist = usePlaylist(id);
   const header = playlist.data?.pages[0]?.header ?? null;
-  usePageTint(useArtworkColor(header?.thumbnail));
 
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = playlist;
   const onNearEnd = useCallback(() => {

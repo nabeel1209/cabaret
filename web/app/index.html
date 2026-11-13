@@ -9,7 +9,7 @@
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#f3f4f5" />
     <script>
       // Apply the saved appearance before the app renders. See state/appearance.ts.
       (() => {
@@ -19,7 +19,7 @@
         const dark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.themePreference = theme;
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-        document.querySelector('meta[name="theme-color"]').content = dark ? '#1f1f1f' : '#ffffff';
+        document.querySelector('meta[name="theme-color"]').content = dark ? '#171b22' : '#f3f4f5';
       })();
     </script>
     <title>BitChord</title>

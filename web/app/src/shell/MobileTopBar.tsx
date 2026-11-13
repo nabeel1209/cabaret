@@ -11,15 +11,15 @@ export function MobileTopBar() {
   const queueOpen = useUi((s) => s.sidePanel === 'up-next');
   const toggleSidePanel = useUi((s) => s.toggleSidePanel);
   return (
-    <header className="hidden max-sm:absolute max-sm:inset-x-0 max-sm:top-0 max-sm:z-[calc(var(--z-web-chrome)-2)] max-sm:grid max-sm:h-(--mobile-top-bar-height) max-sm:grid-cols-[44px_1fr_44px] max-sm:items-center max-sm:px-3.5 max-sm:glass-material">
-      <button className="grid size-11 place-items-center rounded-full" aria-label="Open menu" aria-controls="main-sidebar" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}>
+    <header className="hidden max-sm:absolute max-sm:inset-x-4 max-sm:top-3.5 max-sm:z-[calc(var(--z-web-chrome)-2)] max-sm:grid max-sm:h-[54px] max-sm:rounded-[20px] max-sm:grid-cols-[44px_1fr_44px] max-sm:items-center max-sm:px-2.5 max-sm:glass-material">
+      <button className="grid size-11 place-items-center rounded-full bg-quinary text-key" aria-label="Open menu" aria-controls="main-sidebar" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}>
         <Menu size={22} strokeWidth={2} />
       </button>
       <PrefetchLink to="/home" className="inline-flex items-center gap-1.5 justify-self-center type-[700_16px/20px]" aria-label="BitChord, Home">
         <LogoMark size={20} className="text-primary" />
         <span>BitChord</span>
       </PrefetchLink>
-      <button className="grid size-11 place-items-center rounded-full aria-pressed:text-key" aria-label="Up Next" aria-pressed={queueOpen} onClick={() => toggleSidePanel('up-next')}>
+      <button className="grid size-11 place-items-center rounded-full bg-quinary text-key aria-pressed:text-key" aria-label="Up Next" aria-pressed={queueOpen} onClick={() => toggleSidePanel('up-next')}>
         <UpNextIcon size={22} />
       </button>
     </header>

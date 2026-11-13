@@ -1,6 +1,7 @@
-import { ChevronRight, Moon, Puzzle, Sun } from 'lucide-react';
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { ChevronRight, Puzzle } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import listeningRoom from '@/assets/listening-room.jpg';
+import { config } from '@/config';
 import { PageHeader } from '@/components/PageHeader';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { PlayIcon } from '@/components/icons/Transport';
@@ -14,31 +15,12 @@ import { useHome, useLibrary, usePlaylist, useYouTubeReady } from '@/data/music/
 import type { MusicItem, Track } from '@/data/music/types';
 import { useExtension } from '@/extension/useExtension';
 import { isMobileBrowser } from '@/lib/platform';
-import { useAppearance } from '@/state/appearance';
 import { HomeSkeleton } from '@/skeletons/PageSkeletons';
 import { ShelfSkeleton } from '@/skeletons/ShelfSkeleton';
 
 const RECENT_TITLE = 'Recently Played';
 const RECENT_LIMIT = 20;
 const RECENT_SOURCE = { title: RECENT_TITLE, type: 'home' as const };
-const systemTheme = matchMedia('(prefers-color-scheme: dark)');
-
-function subscribeTheme(listener: () => void) {
-  systemTheme.addEventListener('change', listener);
-  return () => systemTheme.removeEventListener('change', listener);
-}
-
-function HomeHeading() {
-  const theme = useAppearance((s) => s.theme);
-  const setTheme = useAppearance((s) => s.setTheme);
-  const systemDark = useSyncExternalStore(subscribeTheme, () => systemTheme.matches);
-  const dark = theme === 'dark' || (theme === 'system' && systemDark);
-  return <PageHeader title="Home" action={
-    <button className="appearance-button" aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setTheme(dark ? 'light' : 'dark')}>
-      {dark ? <Sun size={18} /> : <Moon size={18} />}
-    </button>
-  } />;
-}
 
 function HomeSetup() {
   return (
@@ -47,7 +29,7 @@ function HomeSetup() {
         <span className="appearance-button" aria-hidden="true"><Puzzle size={22} /></span>
         <h2 id="home-setup-title">Set up BitChord</h2>
         <p>Install the browser extension to browse and play YouTube Music in BitChord.</p>
-        <PrefetchLink to="/extension" className="primary-action self-start">Get the Extension <ChevronRight size={16} /></PrefetchLink>
+        <PrefetchLink to="/extension" className="primary-action self-start">Get the Extension</PrefetchLink>
         <p className="type-callout-medium">Already installed? Reload BitChord to reconnect.</p>
       </div>
       <img className="home-setup-art" src={listeningRoom} alt="" width={1312} height={437} />
@@ -63,7 +45,7 @@ function FeaturedPlaylist({ item }: { item: MusicItem }) {
   if (!header || !tracks.length || !to) return null;
   return (
     <section className="home-feature" aria-labelledby="featured-playlist-title">
-      <Artwork src={item.thumbnail} displayWidth={1080} aspect={1080 / 368} className="home-feature-art" eager />
+      <div className="home-feature-art" aria-hidden="true"><Artwork src={item.thumbnail} displayWidth={1080} aspect={1080 / 368} className="h-full" eager /></div>
       <div className="home-feature-copy">
         <p className="type-callout-emphasized">Featured playlist</p>
         <h2 id="featured-playlist-title">{header.title}</h2>
@@ -115,12 +97,22 @@ export default function HomePage() {
   }, [home.hasNextPage, home.isFetchingNextPage, home.isFetchNextPageError, home.fetchNextPage]);
 
   if (extension.state !== 'present' && isMobileBrowser()) {
-    return <><HomeHeading /><EmptyState title="Listen with the Android app" detail="This browser can’t install the BitChord extension." /></>;
+    return (
+      <>
+        <PageHeader title="Home" />
+        <section className="mobile-handoff settings-group" aria-labelledby="handoff-title">
+          <img src={listeningRoom} alt="" width={1312} height={437} />
+          <h2 id="handoff-title" className="type-large-title-emphasized">Listen with the Android app</h2>
+          <p className="text-secondary">This browser can’t install the BitChord extension.</p>
+          <a className="primary-action justify-self-start px-8" href={config.androidAppUrl} target="_blank" rel="noreferrer">Get the App</a>
+        </section>
+      </>
+    );
   }
   if (missing) {
     return (
       <>
-        <HomeHeading />
+        <PageHeader title="Home" />
         <HomeSetup />
       </>
     );
@@ -129,7 +121,7 @@ export default function HomePage() {
   if (home.isError && !home.data) {
     return (
       <>
-        <HomeHeading />
+        <PageHeader title="Home" />
         <LoadError error={home.error} onRetry={() => void home.refetch()} />
       </>
     );
@@ -144,13 +136,13 @@ export default function HomePage() {
     .find((item) => item.kind === 'playlist' && item.id && item.thumbnail);
   return (
     <>
-      <HomeHeading />
+      <PageHeader title="Home" />
       {featured && <FeaturedPlaylist key={featured.id} item={featured} />}
       {recent.length > 0 && (
         <section className="home-recent" aria-labelledby="recent-title">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 id="recent-title" className="type-large-title-emphasized">{RECENT_TITLE}</h2>
-            <PrefetchLink to="/library/recent" className="secondary-action text-key">View history <ChevronRight size={15} /></PrefetchLink>
+            <PrefetchLink to="/library/recent" className="secondary-action">View history <ChevronRight size={15} /></PrefetchLink>
           </div>
           <ul className="home-recent-grid">
             {recent.slice(0, 4).map((track, index) => (

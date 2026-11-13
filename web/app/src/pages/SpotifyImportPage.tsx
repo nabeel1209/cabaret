@@ -16,7 +16,7 @@ import { useExtension } from '@/extension/useExtension';
 import { useSpotifySignedIn } from '@/extension/useSpotifyAuth';
 import { queryClient } from '@/lib/queryClient';
 
-const action = 'rounded-pill bg-key px-4 py-2 type-body-emphasized text-page enabled:hover:bg-key-rollover focus-visible:bg-key-rollover disabled:opacity-50';
+const action = 'primary-action';
 const privacyOptions = [
   { value: 'PRIVATE', label: 'Private' },
   { value: 'UNLISTED', label: 'Unlisted' },
@@ -144,7 +144,7 @@ export default function SpotifyImportPage() {
                   autoComplete="off"
                   spellCheck={false}
                   placeholder="https://open.spotify.com/playlist/…"
-                  className="w-full rounded-[8px] border border-search-border bg-page px-3 py-2 type-body text-primary"
+                  className="text-field w-full type-body-reduced"
                   value={link}
                   disabled={working || saving}
                   onChange={(event) => { setLink(event.target.value); setError(''); setPreview(null); }}

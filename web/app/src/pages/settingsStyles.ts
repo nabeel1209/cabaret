@@ -3,16 +3,16 @@
  * Extension, Settings, Discord and Listen Together pages.
  */
 
-const row = 'relative flex items-center justify-between px-4 py-[11px] type-title-3 hairline-[16px]';
-const integration = 'relative grid items-center gap-x-3 px-4 py-[11px] type-title-3 hairline-[52px]';
-const field = 'w-[220px] flex-none rounded-[8px] border-0 bg-quaternary px-2.5 py-[5px] type-body text-primary';
+const row = 'relative flex items-center justify-between min-h-[49px] px-[18px] py-2.5 type-title-3';
+const integration = 'relative grid items-center gap-x-3 min-h-[49px] px-[18px] py-2.5 type-title-3';
+const field = 'text-field w-[min(220px,55%)] min-w-0 type-body-reduced';
 
 export const settingsUi = {
   /** The page title and its rows as one column, centred in the page. */
   centered: 'mx-auto max-w-[calc(640px+2*var(--body-gutter))]',
   body: 'mx-(--body-gutter) mt-5 mb-[120px] max-w-[640px]',
-  group: 'overflow-hidden rounded-[10px] bg-quinary',
-  sectionHeader: 'mx-4 mt-7 mb-2 type-subhead-emphasized uppercase text-secondary',
+  group: 'settings-group',
+  sectionHeader: 'mt-5 mb-2 type-large-title-emphasized first:mt-0',
   footer: 'mx-4 mt-2 type-callout text-secondary',
 
   row,
@@ -42,12 +42,12 @@ export const settingsUi = {
   /** Settings: an integration row that opens a page of its own. */
   linkRow: 'w-full cursor-pointer text-start hover:bg-quaternary',
   /** A row's own action, after its status (Connect, Disconnect). */
-  inlineButton: 'ml-2 rounded-[12px] bg-quaternary px-2.5 py-[3px] type-callout-emphasized text-primary disabled:opacity-50',
+  inlineButton: 'compact-action ml-2',
   inlineLink: 'text-key',
 
   switch: [
-    'relative h-[22px] w-[38px] flex-none cursor-pointer appearance-none rounded-[11px] bg-quaternary transition-[background-color] duration-200 checked:bg-green',
-    'after:absolute after:top-0.5 after:left-0.5 after:size-[18px] after:rounded-full after:bg-white after:shadow-[0_1px_3px_rgb(0_0_0/0.3)] after:transition-[translate] after:duration-200 checked:after:translate-x-4',
+    'relative h-[23px] w-[39px] flex-none cursor-pointer appearance-none rounded-pill border border-search-border bg-quaternary transition-[background-color] duration-200 checked:bg-key',
+    'after:absolute after:top-0.5 after:left-0.5 after:size-[17px] after:rounded-full after:bg-secondary checked:after:bg-on-accent after:shadow-[0_1px_3px_rgb(0_0_0/0.3)] after:transition-[translate] after:duration-200 checked:after:translate-x-4',
   ].join(' '),
   input: field,
 };

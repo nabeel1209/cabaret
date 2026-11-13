@@ -47,7 +47,7 @@ export function AppShell() {
   const sidePanelOpen = useUi((s) => s.sidePanel !== null && !s.fullScreen);
 
   let banner = null;
-  if (mobile) {
+  if (mobile && pathname !== '/home') {
     banner = (
       <Banner
         title="BitChord is better in the app."
@@ -80,7 +80,7 @@ export function AppShell() {
       <div
         id="app-surface"
         data-sidebar-collapsed={sidebarCollapsed || undefined}
-        className="app-surface relative min-h-0 overflow-hidden bg-[color:var(--page-tint,var(--pageBG))] transition-colors duration-(--duration-panel) ease-in sm:data-[sidebar-collapsed]:[--web-navigation-width:88px]"
+        className="app-surface relative min-h-0 overflow-hidden bg-page transition-colors duration-(--duration-panel) ease-in sm:data-[sidebar-collapsed]:[--web-navigation-width:88px]"
       >
         <Sidebar />
         <MobileTopBar />
@@ -88,7 +88,7 @@ export function AppShell() {
         <main
           id="scrollable-page"
           data-side-panel-open={sidePanelOpen || undefined}
-          className="absolute inset-0 overflow-x-hidden overflow-y-auto pl-(--web-navigation-width) transition-[right,padding-left] duration-(--duration-panel) ease-panel [scrollbar-gutter:stable] min-[1180px]:data-side-panel-open:right-(--side-panel-width) max-sm:pt-(--mobile-top-bar-height) max-sm:pl-0"
+          className="absolute inset-0 overflow-x-hidden overflow-y-auto pl-(--web-navigation-width) transition-[right,padding-left] duration-(--duration-panel) ease-panel [scrollbar-gutter:stable] min-[1180px]:data-side-panel-open:right-[calc(var(--side-panel-width)-10px)] max-sm:pt-(--mobile-top-bar-height) max-sm:pl-0"
         >
           {/* Clears the floating pill: its height, its offset, and some air. */}
           <div className="min-h-full pb-[calc(var(--player-pill-height)+var(--player-bottom-offset)+40px)]">

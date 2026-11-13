@@ -1,10 +1,11 @@
-import { party, useParty } from '@/party/listenTogether';
-import { PartyAvatar } from '@/party/PartyAvatar';
 import { Infinity as InfinityIcon, MoreHorizontal, X } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Menu, MenuHeader, MenuItem, MenuSeparator, useMenuTrigger } from '@/components/Menu';
+import { Tooltip } from '@/components/Tooltip';
 import { Artwork } from '@/components/music/Artwork';
 import { formatDuration } from '@/components/music/links';
+import { PartyAvatar } from '@/party/PartyAvatar';
+import { party, useParty } from '@/party/listenTogether';
 import { autoplaySectionStart, upcomingUserQueueIndices, type QueueEntry } from '@/playback/queue/timeline';
 import { CROSSFADE_CHOICES, usePlayer } from '@/state/player';
 import { QueueParty } from './QueueParty';
@@ -73,10 +74,10 @@ function Row({
         onClick={() => jumpTo(at)}
         aria-label={contributorLabel ? `Play ${track.title}. ${contributorLabel}` : `Play ${track.title}`}
       >
-        <span className="truncate type-body text-primary">{track.title}</span>
+        <span className="truncate type-title-3 text-primary">{track.title}</span>
         <span className="flex w-full items-center gap-1.5 type-body text-secondary">
           {contributor && (
-            <span className="flex shrink-0" title={contributorLabel ?? undefined}>
+            <span className="flex shrink-0" data-tooltip={contributorLabel ?? undefined}>
               <PartyAvatar name={contributor.displayName} url={contributor.avatarUrl} size={16} />
             </span>
           )}
@@ -125,6 +126,7 @@ function Row({
 
 /** Apple's Up Next (report §7), over the three-tier queue: what's next, then AutoPlay's section. */
 export function UpNext() {
+  const panel = useRef<HTMLDivElement>(null);
   const queue = usePlayer((s) => s.queue);
   const index = usePlayer((s) => s.index);
   const localAutoplay = usePlayer((s) => s.autoplay);
@@ -163,9 +165,10 @@ export function UpNext() {
     ));
 
   return (
-    <>
-      <div className="flex items-center gap-1.5 px-5 pt-[23px] pb-3">
-        <h3 className="flex-1 type-title-2-emphasized">Up Next</h3>
+    <div ref={panel} className="flex min-h-0 flex-1 flex-col">
+      <Tooltip scope={panel} placement="above" />
+      <div className="flex items-center gap-1.5 px-5 pt-4 pb-3">
+        <h3 className="flex-1 type-large-title-emphasized">Up Next</h3>
         {canClear && (
           <button className="mr-1 type-title-3 text-key" onClick={clearUpNext}>
             Clear
@@ -198,7 +201,7 @@ export function UpNext() {
         )}
       </div>
       <QueueParty />
-      {playingFrom && <p className="truncate px-5 pb-2 type-callout text-secondary">Playing from {playingFrom}</p>}
+      {playingFrom && <p className="truncate px-5 pb-2 type-body-reduced text-secondary">Playing from {playingFrom}</p>}
 
       {upcoming.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pb-20 text-center type-callout text-secondary">
@@ -223,6 +226,6 @@ export function UpNext() {
           )}
         </div>
       )}
-    </>
+    </div>
   );
 }

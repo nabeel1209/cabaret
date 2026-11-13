@@ -1,4 +1,4 @@
-import { ArrowUpRight, ListMusic, PanelLeftClose, PanelLeftOpen, Settings } from 'lucide-react';
+import { ArrowUpRight, ListMusic, PanelLeftClose, PanelLeftOpen, Settings, Users } from 'lucide-react';
 import { useRef } from 'react';
 import { MdOutlineExtension } from 'react-icons/md';
 import { PrefetchLink, PrefetchNavLink } from '@/components/PrefetchLink';
@@ -55,9 +55,9 @@ const LIBRARY: NavItem[] = (Object.keys(LIBRARY_ICONS) as (keyof typeof LIBRARY_
 
 // A sidebar row; NavLink sets aria-current on the page's own row.
 const item =
-  'group mb-0.5 flex h-9 items-center gap-2 rounded-nav p-1 type-body-reduced text-primary hover:bg-quinary focus-visible:bg-quinary aria-[current=page]:bg-nav-selected sidebar-collapsed:justify-center sidebar-collapsed:gap-0';
+  'group mb-1 flex h-[42px] items-center gap-2 rounded-nav px-2 type-body-reduced text-secondary hover:bg-quinary focus-visible:bg-quinary aria-[current=page]:bg-nav-selected aria-[current=page]:font-semibold aria-[current=page]:text-primary sidebar-collapsed:justify-center sidebar-collapsed:gap-0';
 // Apple's glyphs, drawn at 24px (their 24-unit box), which the user preferred to Apple's own 28px.
-const icon = 'inline-grid size-6 flex-none place-items-center text-primary group-aria-[current=page]:text-key';
+const icon = 'inline-grid size-6 flex-none place-items-center text-secondary group-aria-[current=page]:text-key';
 const navLabel = 'min-w-0 truncate sidebar-collapsed:sr-only';
 // "Library", "Playlists" (report §1: 12px/15px 600, secondary, padding 4px 8px).
 const sectionHeader = 'mt-4 px-2 py-1 type-callout-emphasized text-secondary sidebar-collapsed:sr-only';
@@ -183,15 +183,15 @@ export function Sidebar() {
       <nav
         id="main-sidebar"
         ref={sidebar}
-        className="absolute inset-y-0 left-0 z-(--z-web-chrome) flex w-(--web-navigation-width) flex-col overflow-hidden glass-material duration-(--duration-panel) ease-panel sm:transition-[width] max-sm:invisible max-sm:w-[min(300px,82vw)] max-sm:-translate-x-full max-sm:shadow-glass max-sm:transition-[transform,visibility] max-sm:data-[open=true]:visible max-sm:data-[open=true]:translate-none"
+        className="absolute inset-y-5 left-5 z-(--z-web-chrome) flex w-[calc(var(--web-navigation-width)-20px)] flex-col overflow-hidden rounded-[22px] glass-material duration-(--duration-panel) ease-panel sm:transition-[width] max-sm:inset-y-3 max-sm:left-3 max-sm:invisible max-sm:w-[min(318px,calc(100vw-24px))] max-sm:-translate-x-[calc(100%+12px)] max-sm:transition-[transform,visibility] max-sm:data-[open=true]:visible max-sm:data-[open=true]:translate-none"
         data-open={drawerOpen}
         aria-label="Main"
       >
-        <div className="mt-2 flex h-18 shrink-0 items-center justify-between gap-2 pr-3 pl-5 sidebar-collapsed:justify-center sidebar-collapsed:px-2">
+        <div className="mt-1 flex h-[58px] shrink-0 items-center justify-between gap-2 pr-3 pl-5 sidebar-collapsed:justify-center sidebar-collapsed:px-2">
           <PrefetchLink to="/home" className="inline-flex min-w-0 items-center gap-2 rounded-[6px] focus-visible:bg-quinary sidebar-collapsed:hidden" aria-label="BitChord, Home" data-tooltip="BitChord Home" onClick={close}>
             {/* White on dark, as Apple's own wordmark; it follows the label colour so it stays visible in light. */}
-            <LogoMark size={22} className="text-primary" />
-            <span className="truncate type-[700_19px/24px] tracking-[-0.01em]">BitChord</span>
+            <LogoMark size={28} className="text-primary" />
+            <span className="truncate type-[700_22px/26px] tracking-[-0.01em]">BitChord</span>
           </PrefetchLink>
           <button
             type="button"
@@ -216,6 +216,7 @@ export function Sidebar() {
           <NavList items={PRIMARY} onNavigate={close} />
           {signedIn && <LibraryNav onNavigate={close} />}
           {spotifySignedIn && <SpotifyNav onNavigate={close} />}
+          {signedIn && <NavList items={[{ to: '/settings/listen-together', label: 'Listen Together', Icon: Users }]} onNavigate={close} />}
         </div>
         <div className="flex flex-col gap-2 pt-3 pr-3 pb-5 pl-5 sidebar-collapsed:px-2">
           <PrefetchNavLink
@@ -231,7 +232,7 @@ export function Sidebar() {
             <span className={navLabel}>BitChord Extension</span>
             {update.state === 'available' && (
               <>
-                <span className="ml-auto rounded-[10px] bg-key px-[7px] py-0.5 type-subhead-emphasized text-white sidebar-collapsed:sr-only">
+                <span className="ml-auto rounded-[10px] bg-key px-[7px] py-0.5 type-subhead-emphasized text-on-accent sidebar-collapsed:sr-only">
                   Update
                 </span>
                 <span className="absolute top-1.5 right-2 hidden size-2 rounded-full bg-key sidebar-collapsed:block" aria-hidden="true" />

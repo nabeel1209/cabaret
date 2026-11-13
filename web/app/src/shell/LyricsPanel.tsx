@@ -129,7 +129,7 @@ function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
     el.autoScroll = true;
     el.noBlur = true;
     el.fontFamily = LYRIC_FONT;
-    el.className = 'block min-h-0 flex-1 overflow-hidden [--am-lyrics-highlight-color:var(--lyrics-text)]';
+    el.className = 'block min-h-0 flex-1 overflow-hidden [--am-lyrics-highlight-color:var(--keyColor)]';
     el.toggleAttribute('data-full', full);
     const onLineClick = (event: Event) => {
       const timestamp = (event as CustomEvent<{ timestamp: number }>).detail?.timestamp;
@@ -362,12 +362,12 @@ function CanvasBackdrop({ url }: { url: string }) {
 const panel = 'group/panel relative isolate flex min-h-0 flex-1 flex-col overflow-hidden text-(--lyrics-muted) [--lyrics-hover:color-mix(in_srgb,var(--lyrics-text)_var(--lyrics-hover-strength,8%),transparent)]';
 // The full-screen player's column (report §7): lines 26px, then 30px from 980px, 36px from 1320px and 42px from 1680px.
 const fullSizes =
-  '[--bitchord-lyric-size:26px] min-[980px]:[--bitchord-lyric-size:30px] min-[1320px]:[--bitchord-lyric-size:36px] min-[1680px]:[--bitchord-lyric-size:42px]';
+  '[--bitchord-lyric-size:26px] min-[980px]:[--bitchord-lyric-size:30px] min-[1320px]:[--bitchord-lyric-size:48px] min-[1680px]:[--bitchord-lyric-size:52px]';
 
 /**
  * The lyrics, with their provider picker and empty states: the side panel
  * (report §7), and the right-hand column of the full-screen player, where the
- * lines are larger and the player's mesh stands in for the Canvas.
+ * lines are larger and use the theme’s playback accent.
  */
 export function LyricsPanel({ variant = 'panel' }: { variant?: 'panel' | 'full' }) {
   const lyrics = useLyrics();
@@ -382,14 +382,14 @@ export function LyricsPanel({ variant = 'panel' }: { variant?: 'panel' | 'full' 
   const result = lyrics.data;
   const full = variant === 'full';
   const showCanvas = !full && !!canvas;
-  const surface = full ? `animate-fade-in px-2.5 ${fullSizes}` : showCanvas ? 'bg-[#161618]' : 'bg-page';
+  const surface = full ? `animate-fade-in px-2.5 ${fullSizes}` : showCanvas ? 'bg-[#161618]' : '';
   const empty = full
     ? 'flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center type-title-3'
     : 'flex flex-1 flex-col items-center justify-center gap-2 px-6 pb-20 text-center type-[400_12px/16px]';
   const emptyTitle = full ? 'type-title-1-emphasized text-(--lyrics-text)' : 'type-[600_12px/16px] text-(--lyrics-text)';
 
   return (
-    <div className={`${panel} ${surface}`} data-lyrics-backdrop={full || showCanvas || undefined}>
+    <div className={`${panel} ${surface}`} data-lyrics-backdrop={showCanvas || undefined}>
       {showCanvas && <CanvasBackdrop url={canvas} />}
       <ProviderPicker current={result?.source ?? null} full={full} />
       {/* Only worth raising when nothing was found: then the hosts behind the extension might have it. */}
