@@ -935,6 +935,8 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+const pendingSkipTimeout = 12 * time.Second
+
 func handleSocketFrame(p *party.Party, member *party.Member, token string, sc *hub.SafeConn, frame map[string]interface{}) {
 	kind, _ := frame["type"].(string)
 	if kind == "" {
@@ -989,10 +991,15 @@ func handleSocketFrame(p *party.Party, member *party.Member, token string, sc *h
 		}
 
 		queueBefore := p.Playback.QueueSeq
+		playbackBefore := p.Playback.Seq
 		action, _ := frame["action"].(string)
 		success, errCode, errMsg := applyControl(p, member, action, frame)
 		if success {
 			p.Touch()
+			if p.Playback.PendingStartBy != nil && p.Playback.Seq != playbackBefore {
+				seq := p.Playback.Seq
+				time.AfterFunc(pendingSkipTimeout, func() { releasePendingSkip(p, seq) })
+			}
 			// If queue changed, broadcast queue first
 			if p.Playback.QueueSeq != queueBefore {
 				hubInst.Broadcast(p.Code, queueFrame(p), "")
@@ -1003,7 +1010,9 @@ func handleSocketFrame(p *party.Party, member *party.Member, token string, sc *h
 				action == protocol.ActionSetHostOnlyControl {
 				hubInst.Broadcast(p.Code, membersFrame(p), "")
 			}
-			hubInst.Broadcast(p.Code, activityFrame(member, action, frame), "")
+			if action != protocol.ActionReadyForSkip {
+				hubInst.Broadcast(p.Code, activityFrame(member, action, frame), "")
+			}
 		} else if errCode != "" {
 			_ = sc.WriteJSON(map[string]interface{}{
 				"type":    protocol.FrameError,
@@ -1012,6 +1021,21 @@ func handleSocketFrame(p *party.Party, member *party.Member, token string, sc *h
 			})
 		}
 	}
+}
+
+// A disconnected or failed loader must not hold the whole room at zero.
+func releasePendingSkip(p *party.Party, seq int) {
+	if store.Find(p.Code) != p {
+		return
+	}
+	p.Lock()
+	defer p.Unlock()
+	if p.Playback.Seq != seq || p.Playback.PendingStartBy == nil {
+		return
+	}
+	p.Playback.Play(p.Playback.PendingStartBy, nil)
+	p.Touch()
+	hubInst.Broadcast(p.Code, stateFrame(p), "")
 }
 
 func applyControl(p *party.Party, member *party.Member, action string, frame map[string]interface{}) (bool, string, string) {
@@ -1039,6 +1063,13 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 	switch action {
 	case protocol.ActionPlay:
 		p.Playback.Play(&member.MemberId, posPtr)
+		return true, "", ""
+	case protocol.ActionReadyForSkip:
+		if _, guarded := frame["ifPlaybackSeq"].(float64); !guarded ||
+			p.Playback.PendingStartBy == nil || *p.Playback.PendingStartBy != member.MemberId {
+			return false, "", ""
+		}
+		p.Playback.Play(&member.MemberId, nil)
 		return true, "", ""
 
 	case protocol.ActionPause:
@@ -1182,7 +1213,8 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 		return true, "", ""
 
 	case protocol.ActionNext:
-		if !p.Playback.Step(&member.MemberId, 1, &member.DisplayName) {
+		waitForReady, _ := frame["waitForReady"].(bool)
+		if !p.Playback.Step(&member.MemberId, 1, &member.DisplayName, waitForReady) {
 			// Decide whether there is another track under the room lock. A track
 			// added just as the current one ended should still start.
 			if _, finished := frame["ifPlaybackSeq"].(float64); finished {
@@ -1194,7 +1226,8 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 		return true, "", ""
 
 	case protocol.ActionPrevious:
-		if !p.Playback.Step(&member.MemberId, -1, &member.DisplayName) {
+		waitForReady, _ := frame["waitForReady"].(bool)
+		if !p.Playback.Step(&member.MemberId, -1, &member.DisplayName, waitForReady) {
 			return false, "start_of_queue", "Already at the beginning of the queue."
 		}
 		return true, "", ""

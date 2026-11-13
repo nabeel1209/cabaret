@@ -1008,7 +1008,9 @@ function bindElement(deck: Deck, n: number) {
   element.addEventListener('pause', () => {
     if (!element.ended && usePlayer.getState().status !== 'loading') set('paused');
   });
-  element.addEventListener('waiting', () => set('buffering'));
+  element.addEventListener('waiting', () => {
+    if (usePlayer.getState().status !== 'loading') set('buffering');
+  });
   element.addEventListener('ended', () => {
     if (!inFront() || holding) return;
     endedListeners.forEach((listener) => listener());

@@ -167,11 +167,17 @@ An automatic `next` uses `ifPlaybackSeq` to apply only to the track that
 finished. It pauses at the end if there is no next track and restarts from the
 beginning on Play.
 
+Manual `next` and `previous` can include `waitForReady: true` to hold the
+selected track at position zero while it loads. The playback state reports
+`pendingStartBy`. That member sends `readyForSkip` with the pending state's
+`ifPlaybackSeq` to schedule the start. A newer playback control supersedes the
+pending start. If readiness never arrives, the server starts after 12 seconds.
+
 `setMaxMembers`, `kick` and `setHostOnlyControl` are host-only and answer
 `403 host_only` to anybody else. While `hostOnlyControl` is on, so is every
 action above them in that list — `play`, `pause`, `seek`, `setTrack`,
 `setQueue`, `queueAdd`, `queueRemove`, `queueClear`, `queueMove`, `next`,
-`previous` and `setAutoplay` — which is what makes the restriction real rather
+`previous`, `readyForSkip` and `setAutoplay` — which is what makes the restriction real rather
 than a matter of the app hiding its own buttons.
 
 The flag travels on the `members` frame, alongside `maxMembers`, and in the

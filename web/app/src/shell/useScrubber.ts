@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { controlsLocked, useParty } from '@/party/listenTogether';
 import { getAudio, getMixBeat, getPlayhead, usePlayer } from '@/state/player';
 
 export function clock(seconds: number): string {
@@ -76,6 +77,8 @@ export function useScrubber() {
   const mixLabel = useRef<HTMLSpanElement>(null);
   const pulse = useRef<Pulse>({ cover: 0, depth: 0, phase: 0, locked: false, last: performance.now() });
   const status = usePlayer((s) => s.status);
+  const partyDisablesSeeking = useParty((s) => !!s.code && (!!s.playback.pendingStartBy || controlsLocked(s)));
+  const disabled = status === 'loading' || partyDisablesSeeking;
   const deck = usePlayer((s) => s.deck);
   const mixing = usePlayer((s) => s.mixing);
   const seek = usePlayer((s) => s.seek);
@@ -87,11 +90,13 @@ export function useScrubber() {
     if (!audio || !element) return;
     let frame = 0;
     const draw = () => {
-      const duration = audio.duration;
+      const loading = status === 'loading';
+      const duration = loading ? usePlayer.getState().nowPlaying?.durationSec ?? 0 : audio.duration;
       // during a loop mix the element is paused under the decks: the mix's own playhead
       const head = getPlayhead();
       const paused = head?.paused ?? audio.paused;
-      const time = dragging !== null && Number.isFinite(duration) ? dragging * duration : (head?.sec ?? audio.currentTime);
+      const position = loading ? 0 : head?.sec ?? audio.currentTime;
+      const time = !loading && dragging !== null && Number.isFinite(duration) ? dragging * duration : position;
       const base = Math.min(1, Math.max(0, duration > 0 ? time / duration : 0));
       const beat = dragging === null ? getMixBeat() : null;
       const mix = stepPulse(pulse.current, performance.now(), beat, paused);
@@ -121,7 +126,7 @@ export function useScrubber() {
 
   const handlers = {
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
-      if (!getAudio()) return;
+      if (e.button !== 0 || disabled || !getAudio()) return;
       e.currentTarget.setPointerCapture(e.pointerId);
       setDragging(fractionAt(e));
     },
@@ -131,11 +136,11 @@ export function useScrubber() {
     onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
       if (dragging === null) return;
       const audio = getAudio();
-      if (audio && Number.isFinite(audio.duration)) seek(fractionAt(e) * audio.duration);
+      if (!disabled && audio && Number.isFinite(audio.duration)) seek(fractionAt(e) * audio.duration);
       setDragging(null);
     },
     onPointerCancel: () => setDragging(null),
   };
 
-  return { bar, elapsed, remaining, mixLabel, dragging: dragging !== null, handlers };
+  return { bar, elapsed, remaining, mixLabel, dragging: dragging !== null, disabled, handlers };
 }

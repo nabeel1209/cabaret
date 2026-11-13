@@ -31,6 +31,7 @@ import { MeshBackdrop } from './MeshBackdrop';
 import { albumPageFor } from './nowPlayingLinks';
 import { UpNext } from './UpNext';
 import { MixWindowHighlight, NerdStats } from './NerdStats';
+import { usePlaybackControls } from './usePlaybackControls';
 import { useScrubber } from './useScrubber';
 import { VideoQuality } from './VideoQuality';
 import { fadeForVolume, VolumeControl } from './VolumeControl';
@@ -47,11 +48,11 @@ function useBrowserFullScreen(): boolean {
 
 /** The seek line under the track's names: thicker on hover, with the times beneath its ends. */
 function Scrubber() {
-  const { bar, elapsed, remaining, mixLabel, dragging, handlers } = useScrubber();
+  const { bar, elapsed, remaining, mixLabel, dragging, disabled, handlers } = useScrubber();
   return (
     <div className="group/scrub mt-3.5" data-dragging={dragging || undefined}>
       {/* A taller hit area than the line it carries. */}
-      <div className="group/hit flex h-4 cursor-pointer touch-none items-center" {...handlers}>
+      <div className="group/hit flex h-4 cursor-pointer touch-none items-center aria-disabled:cursor-default" aria-disabled={disabled || undefined} {...handlers}>
         <div
           className="relative h-1 flex-1 overflow-hidden rounded-[999px] bg-quaternary transition-[height] duration-120 ease-in group-hover/hit:h-2 group-data-dragging/scrub:h-2"
           aria-hidden="true"
@@ -81,10 +82,8 @@ const toggle = `${transportButton} size-9 text-tertiary aria-pressed:text-primar
 const skip = `${transportButton} size-12 text-primary`;
 
 /** Shuffle, previous, play/pause, next, repeat. No volume: the pill keeps that. */
-function Transport() {
-  const hasTrack = usePlayer((s) => s.nowPlaying !== null);
-  const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
-  const hasNext = usePlayer((s) => s.index + 1 < s.queue.length || s.repeat !== 'off' || (s.autoplay && s.index >= 0));
+function Transport({ controls }: { controls: ReturnType<typeof usePlaybackControls> }) {
+  const { playing, canPlayPause, canPrevious, canNext } = controls;
   const shuffle = usePlayer((s) => s.shuffle);
   const repeat = usePlayer((s) => s.repeat);
   const { togglePlay, next, previous, toggleShuffle, cycleRepeat } = usePlayer.getState();
@@ -94,13 +93,13 @@ function Transport() {
       <button className={toggle} aria-label="Shuffle" aria-pressed={shuffle} onClick={toggleShuffle}>
         <ShuffleIcon size={30} />
       </button>
-      <button className={skip} disabled={!hasTrack} aria-label="Previous" onClick={previous}>
+      <button className={skip} disabled={!canPrevious} aria-label="Previous" onClick={previous}>
         <BackwardIcon size={40} />
       </button>
-      <button className={`${transportButton} size-14 text-primary`} disabled={!hasTrack} aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}>
+      <button className={`${transportButton} size-14 text-primary`} disabled={!canPlayPause} aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}>
         {playing ? <PauseIcon size={48} /> : <PlayIcon size={48} />}
       </button>
-      <button className={skip} disabled={!hasTrack || !hasNext} aria-label="Next" onClick={next}>
+      <button className={skip} disabled={!canNext} aria-label="Next" onClick={next}>
         <ForwardIcon size={40} />
       </button>
       <button
@@ -137,6 +136,8 @@ const IDLE_MS = 3000;
  */
 export function FullScreenPlayer() {
   const nowPlaying = usePlayer((s) => s.nowPlaying);
+  const error = usePlayer((s) => s.status === 'error' ? s.error : null);
+  const controls = usePlaybackControls();
   // The queue's row for what's playing: it carries the album and each artist's channel.
   const track = usePlayer((s) => {
     const entry = s.queue[s.index]?.track;
@@ -350,19 +351,23 @@ export function FullScreenPlayer() {
                 </PageLink>
                 {track?.explicit && <ExplicitBadge size={14} />}
               </div>
-              <span className="truncate type-title-3 text-secondary">
-                {artist && <Credits videoId={videoId} line={artist} artists={track?.artists ?? []} className={pageLink} />}
-                {artist && album?.name && ' — '}
-                {album?.name && (
-                  <PageLink
-                    className={pageLink}
-                    href={albumHref(album.id ?? null)}
-                    resolve={() => albumPageFor(videoId, album, [title, artist].filter(Boolean).join(' '))}
-                  >
-                    {album.name}
-                  </PageLink>
-                )}
-              </span>
+              {error || controls.message ? (
+                <span className="truncate type-title-3 text-secondary" role="status">{error ?? controls.message}</span>
+              ) : (
+                <span className="truncate type-title-3 text-secondary">
+                  {artist && <Credits videoId={videoId} line={artist} artists={track?.artists ?? []} className={pageLink} />}
+                  {artist && album?.name && ' — '}
+                  {album?.name && (
+                    <PageLink
+                      className={pageLink}
+                      href={albumHref(album.id ?? null)}
+                      resolve={() => albumPageFor(videoId, album, [title, artist].filter(Boolean).join(' '))}
+                    >
+                      {album.name}
+                    </PageLink>
+                  )}
+                </span>
+              )}
               <NerdStats />
             </div>
             <FavoriteButton
@@ -381,7 +386,7 @@ export function FullScreenPlayer() {
           </div>
 
           <Scrubber />
-          <Transport />
+          <Transport controls={controls} />
         </section>
 
         {showLyrics && (

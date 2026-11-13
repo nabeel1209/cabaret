@@ -40,6 +40,8 @@ export interface PartyPlayback {
   queueIndex: number;
   isPlaying: boolean;
   positionMs: number;
+  /** Controller preparing a manual skip while the new track is paused at zero. */
+  pendingStartBy: string | null;
   anchorMs: number;
   /** The server's own reading at the instant it sent the frame. */
   effectivePositionMs: number;
@@ -109,6 +111,7 @@ export const EMPTY_PLAYBACK: PartyPlayback = {
   queueIndex: -1,
   isPlaying: false,
   positionMs: 0,
+  pendingStartBy: null,
   anchorMs: 0,
   effectivePositionMs: 0,
   updatedBy: null,

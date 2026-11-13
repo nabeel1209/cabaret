@@ -93,7 +93,7 @@ export function Credits({
 const titleClass = 'min-w-0 max-w-full self-start truncate type-body-emphasized';
 
 /** The now-playing tile inside the pill (report §1, "LCD"). */
-export function Lcd() {
+export function Lcd({ message }: { message: string | null }) {
   const nowPlaying = usePlayer((s) => s.nowPlaying);
   const status = usePlayer((s) => s.status);
   const error = usePlayer((s) => s.error);
@@ -166,7 +166,9 @@ export function Lcd() {
           <span className={titleClass}>{status === 'loading' ? 'Loading…' : ''}</span>
         )}
         {status === 'error' ? (
-          <span className="truncate type-callout-medium text-key">{error}</span>
+          <span className="truncate type-callout-medium text-key" role="status">{error}</span>
+        ) : message ? (
+          <span className="truncate type-callout-medium text-secondary" role="status">{message}</span>
         ) : (
           <span className="truncate type-callout-medium text-secondary">
             {artist ? <Credits videoId={videoId} line={artist} artists={track?.artists ?? []} /> : status === 'loading' ? 'Loading…' : ''}
@@ -187,11 +189,12 @@ const time =
  * shows the times; pressing or dragging on the line seeks.
  */
 function Progress() {
-  const { bar, elapsed, remaining, dragging, handlers } = useScrubber();
+  const { bar, elapsed, remaining, dragging, disabled, handlers } = useScrubber();
   return (
     // The hit area: taller than the 2px line it carries.
     <div
-      className="group/scrub absolute inset-x-0 bottom-0 h-3.5 cursor-pointer touch-none"
+      className="group/scrub absolute inset-x-0 bottom-0 h-3.5 cursor-pointer touch-none aria-disabled:cursor-default"
+      aria-disabled={disabled || undefined}
       data-scrubber
       data-dragging={dragging || undefined}
       {...handlers}

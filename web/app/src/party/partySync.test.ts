@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 
 import type { Track } from '@/data/music/types';
-import { usePlayer } from '@/state/player';
+import { asEntry } from '@/playback/queue/timeline';
+import * as playerStore from '@/state/player';
+import { partyPlayer, usePlayer } from '@/state/player';
 import { expect, it, vi } from 'vitest';
-import { leaveParty, resumeSession, useParty } from './listenTogether';
+import { clock, leaveParty, resumeSession, useParty } from './listenTogether';
 import { EMPTY_PLAYBACK } from './models';
 import { startPartySync, toPartyTrack } from './partySync';
 
@@ -42,7 +44,8 @@ it('sends queue edits, playlist playback, and skips through the shared session',
     usePlayer.getState().addToQueue([a]);
     expect(sent).toHaveLength(0);
     expect(useParty.getState().error).toMatch(/Connecting to the party/);
-    socket.receive({ type: 'welcome', supportsQueueStart: true, party: { code: 'ABC123', playback: EMPTY_PLAYBACK } });
+    socket.receive({ type: 'welcome', supportsQueueStart: true, you: { memberId: 'host', isHost: true },
+      party: { code: 'ABC123', playback: EMPTY_PLAYBACK } });
     usePlayer.getState().addToQueue([a]);
     expect(sent.at(-1)).toMatchObject({ action: 'queueAdd', tracks: [wire[0]] });
     expect(usePlayer.getState().index).toBe(-1);
@@ -53,9 +56,9 @@ it('sends queue edits, playlist playback, and skips through the shared session',
     socket.receive({ type: 'queue', queue: { seq: 1, index: 1, items: wire } });
     socket.receive({ type: 'state', playback: { ...EMPTY_PLAYBACK, seq: 1, queueSeq: 1, queueIndex: 1, track: wire[1] } });
     usePlayer.getState().next();
-    expect(sent.at(-1)).toMatchObject({ action: 'next' });
+    expect(sent.at(-1)).toMatchObject({ action: 'next', waitForReady: true });
     usePlayer.getState().previous();
-    expect(sent.at(-1)).toMatchObject({ action: 'previous' });
+    expect(sent.at(-1)).toMatchObject({ action: 'previous', waitForReady: true });
 
     usePlayer.getState().removeAt(2);
     expect(sent.at(-1)).toMatchObject({ action: 'queueRemove', index: 2, ifQueueSeq: 1 });
@@ -70,9 +73,49 @@ it('sends queue edits, playlist playback, and skips through the shared session',
     usePlayer.getState().removeAt(2);
     expect(sent).toHaveLength(sentBeforeEdit);
     expect(useParty.getState().error).toMatch(/queue is updating/);
+
+    // A slow load still prepares the next song at zero, even with an old
+    // playhead on the audio element and a server clock that has moved on.
+    const audio = { currentTime: 32, paused: true, seeking: false, readyState: 0 };
+    vi.spyOn(playerStore, 'getAudio').mockReturnValue(audio as HTMLAudioElement);
+    let finishLoading!: () => void;
+    const load = vi.spyOn(partyPlayer, 'load').mockImplementation((tracks, tiers, index) => {
+      usePlayer.setState({ index, status: 'loading', queue: tracks.map((item, at) => asEntry(item, tiers[at]!, null)) });
+      return new Promise<void>((resolve) => { finishLoading = resolve; });
+    });
+    const seek = vi.spyOn(partyPlayer, 'seekTo').mockImplementation((seconds) => { audio.currentTime = seconds; });
+    const play = vi.spyOn(partyPlayer, 'play').mockImplementation(() => { audio.paused = false; });
+    const now = clock.nowMs();
+    socket.receive({ type: 'pong', clientMs: now, serverMs: now });
+    const prepared = { ...EMPTY_PLAYBACK, seq: 2, queueSeq: 2, queueIndex: 2, track: wire[0],
+      pendingStartBy: 'host', anchorMs: now - 8000 };
+    socket.receive({ type: 'state', playback: prepared });
+    expect(load).toHaveBeenCalledWith(expect.any(Array), expect.any(Array), 2, 0, false);
+    expect(sent.filter((frame) => frame.action === 'readyForSkip')).toHaveLength(0);
+    expect(seek).not.toHaveBeenCalled();
+    const sentWhileLoading = sent.length;
+    usePlayer.getState().seek(5);
+    expect(sent).toHaveLength(sentWhileLoading);
+    usePlayer.getState().togglePlay();
+    expect(sent.at(-1)).toMatchObject({ action: 'pause', ifPlaybackSeq: 2 });
+    audio.currentTime = 0;
+    vi.stubGlobal('HTMLMediaElement', { HAVE_FUTURE_DATA: 3 });
+    audio.readyState = 3;
+    usePlayer.setState({ status: 'paused' });
+    finishLoading();
+    await Promise.resolve();
+    expect(sent.at(-1)).toMatchObject({ action: 'readyForSkip', ifPlaybackSeq: 2 });
+    expect(play).not.toHaveBeenCalled();
+    socket.receive({ type: 'state', playback: { ...prepared, seq: 3, pendingStartBy: null,
+      isPlaying: true, anchorMs: clock.serverNowMs()! + 350 } });
+    expect(play).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(play).toHaveBeenCalledOnce());
+    expect(seek).not.toHaveBeenCalled();
+    expect(audio.currentTime).toBe(0);
   } finally {
     await leaveParty();
     stop();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   }
 });

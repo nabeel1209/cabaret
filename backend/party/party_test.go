@@ -160,7 +160,7 @@ func TestQueueStep(t *testing.T) {
 	ps.SetQueue(nil, []*Track{t1, t2}, 0)
 
 	name := "Alice"
-	if !ps.Step(nil, 1, &name) {
+	if !ps.Step(nil, 1, &name, false) {
 		t.Fatalf("Step forward failed")
 	}
 	if ps.QueueIndex != 1 || ps.Track.VideoId != "t2" {
@@ -168,7 +168,7 @@ func TestQueueStep(t *testing.T) {
 	}
 
 	// Cannot step forward past end of queue
-	if ps.Step(nil, 1, &name) {
+	if ps.Step(nil, 1, &name, false) {
 		t.Fatalf("Expected Step forward past end to fail")
 	}
 }

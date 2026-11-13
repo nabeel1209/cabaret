@@ -14,10 +14,10 @@ import {
 } from '@/components/icons/Transport';
 import { FavoriteButton } from '@/components/music/FavoriteButton';
 import { TrackMenu } from '@/components/music/TrackMenu';
-import { controlsLocked, useParty } from '@/party/listenTogether';
 import { usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
 import { Lcd } from './Lcd';
+import { usePlaybackControls } from './usePlaybackControls';
 import { fadeForVolume, VolumeControl } from './VolumeControl';
 
 const control = 'grid place-items-center rounded-[6px] disabled:opacity-40';
@@ -32,16 +32,13 @@ const fading = `${action} ${fadeForVolume}`;
 export function PlayerBar() {
   const sidePanel = useUi((s) => s.sidePanel);
   const toggleSidePanel = useUi((s) => s.toggleSidePanel);
-  const hasTrack = usePlayer((s) => s.nowPlaying !== null);
   const videoId = usePlayer((s) => s.nowPlaying?.videoId ?? null);
   // The queue's entry for what's playing: the track menu needs the full track.
   const track = usePlayer((s) => {
     const entry = s.queue[s.index]?.track;
     return entry && entry.videoId === s.nowPlaying?.videoId ? entry : null;
   });
-  const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
-  const hasNext = usePlayer((s) => s.index + 1 < s.queue.length || s.repeat !== 'off' || (s.autoplay && s.index >= 0));
-  const partyHasNext = useParty((s) => s.code ? !controlsLocked(s) && s.playback.queueIndex + 1 < s.queue.items.length : null);
+  const { playing, canPlayPause, canPrevious, canNext, message } = usePlaybackControls();
   const shuffle = usePlayer((s) => s.shuffle);
   const repeat = usePlayer((s) => s.repeat);
   const { togglePlay, next, previous, toggleShuffle, cycleRepeat } = usePlayer.getState();
@@ -64,13 +61,13 @@ export function PlayerBar() {
             <ShuffleIcon size={28} />
           </button>
           <div className="flex items-center gap-1.5">
-            <button className={transport} disabled={!hasTrack} aria-label="Previous" onClick={previous}>
+            <button className={transport} disabled={!canPrevious} aria-label="Previous" onClick={previous}>
               <BackwardIcon size={26} />
             </button>
-            <button className={transport} disabled={!hasTrack} aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}>
+            <button className={transport} disabled={!canPlayPause} aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}>
               {playing ? <PauseIcon size={28} /> : <PlayIcon size={28} />}
             </button>
-            <button className={transport} disabled={!(partyHasNext ?? (hasTrack && hasNext))} aria-label="Next" onClick={next}>
+            <button className={transport} disabled={!canNext} aria-label="Next" onClick={next}>
               <ForwardIcon size={26} />
             </button>
           </div>
@@ -85,7 +82,7 @@ export function PlayerBar() {
         </div>
 
         <div className="h-full min-w-0 px-4" onContextMenu={track ? menu.onContextMenu : undefined}>
-          <Lcd />
+          <Lcd message={message} />
         </div>
 
         <div

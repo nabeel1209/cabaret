@@ -39,6 +39,7 @@ const (
 	ActionQueueMove   = "queueMove"
 	ActionNext        = "next"
 	ActionPrevious    = "previous"
+	ActionReadyForSkip = "readyForSkip"
 	ActionKick        = "kick"
 	ActionSetMaxMembers = "setMaxMembers"
 	ActionSetAutoplay = "setAutoplay"
@@ -61,6 +62,7 @@ var ControlActions = map[string]bool{
 	ActionQueueMove:   true,
 	ActionNext:        true,
 	ActionPrevious:    true,
+	ActionReadyForSkip: true,
 	ActionSetAutoplay: true,
 }
 

@@ -96,6 +96,7 @@ let startTimer: ReturnType<typeof setTimeout> | undefined;
 let lastPartyCode: string | null = null;
 let seedAttempted = false;
 let endedPlaybackSeq: number | null = null;
+let readyPlaybackSeq: number | null = null;
 /** The personal queue, put back after the party (PartyPersonalQueueStash). */
 let stash: { queue: ReturnType<typeof usePlayer.getState>['queue']; index: number; positionSec: number; wasPlaying: boolean } | null = null;
 
@@ -119,16 +120,18 @@ function step(direction: 'next' | 'previous'): void {
   const state = useParty.getState();
   if (controlsLocked(state)) return;
   const index = state.playback.queueIndex;
-  const restart = direction === 'previous' && (partyPositionMs() ?? 0) > BACK_RESTARTS_AFTER_SEC * 1000;
-  if (direction === 'next' ? index + 1 >= state.queue.items.length : index <= 0 && !restart) return;
-  if (restart) party.seek(0, state.playback.seq);
-  else if (direction === 'next') party.next();
-  else party.previous();
+  if (direction === 'next' ? index + 1 >= state.queue.items.length : !state.playback.track) return;
+  const restart = direction === 'previous' && (index <= 0 || (partyPositionMs() ?? 0) > BACK_RESTARTS_AFTER_SEC * 1000);
+  if (restart) {
+    if (!state.playback.pendingStartBy) party.seek(0, state.playback.seq);
+  } else {
+    party.step(direction);
+  }
 }
 
 function onEnded(): void {
   const state = useParty.getState();
-  if (!state.playback.isPlaying || current()?.track.videoId !== state.playback.track?.videoId) return;
+  if (loadingVideoId || !state.playback.isPlaying || current()?.track.videoId !== state.playback.track?.videoId) return;
   endedPlaybackSeq = state.playback.seq;
   if (state.connection !== 'live' || controlsLocked(state) ||
       (!state.supportsQueueStart && autoplaySupplierId(state.members, state.hostOnlyControl) !== state.you?.memberId)) return;
@@ -185,10 +188,15 @@ function togglePartyPlayback(resuming: boolean, retry: boolean): void {
   const locked = controlsLocked(state);
   if (retry) {
     locallyPaused = false;
-    if (!locked && !state.playback.isPlaying) party.play(undefined, state.playback.seq);
+    if (!locked && !state.playback.isPlaying && !state.playback.pendingStartBy) party.play(undefined, state.playback.seq);
     load(state);
     return;
   }
+  if (state.playback.pendingStartBy || (resuming && msUntilStart() > 0)) {
+    if (!locked) party.pause(undefined, state.playback.seq);
+    return;
+  }
+  if (!state.playback.isPlaying && loadingVideoId) return;
   if (locked) {
     locallyPaused = !resuming;
     if (!resuming) partyPlayer.pause();
@@ -242,7 +250,15 @@ function reconcile(): void {
 
   if (!target.isPlaying) {
     if (playWhenReady()) partyPlayer.pause();
-    if (Math.abs(positionMs() - target.positionMs) > PAUSED_TOLERANCE_MS) partyPlayer.seekTo(target.positionMs / 1000);
+    const tolerance = target.pendingStartBy ? ALIGN_TOLERANCE_MS : PAUSED_TOLERANCE_MS;
+    if (Math.abs(positionMs() - target.positionMs) > tolerance) partyPlayer.seekTo(target.positionMs / 1000);
+    const audio = getAudio();
+    if (target.pendingStartBy && target.pendingStartBy === state.you?.memberId &&
+        state.connection === 'live' && state.clockSynced && !controlsLocked(state) && readyPlaybackSeq !== target.seq &&
+        audio && audio.paused && !audio.seeking && audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
+      readyPlaybackSeq = target.seq;
+      party.readyForSkip(target.seq);
+    }
     return;
   }
   // A playing party can't be joined in time without a measured clock.
@@ -257,7 +273,7 @@ function reconcile(): void {
       startTimer = setTimeout(reconcile, wait);
       return;
     }
-    if (want !== null) partyPlayer.seekTo(want / 1000);
+    if (want !== null && Math.abs(positionMs() - want) > ALIGN_TOLERANCE_MS) partyPlayer.seekTo(want / 1000);
     clearTimeout(startTimer);
     partyPlayer.play();
     alignedSeq = target.seq;
@@ -424,7 +440,7 @@ export function startPartySync(): () => void {
     togglePlay: togglePartyPlayback,
     seek: (seconds) => {
       const state = useParty.getState();
-      if (state.playback.track && !controlsLocked(state)) party.seek(seconds * 1000, state.playback.seq);
+      if (state.playback.track && !state.playback.pendingStartBy && !controlsLocked(state)) party.seek(seconds * 1000, state.playback.seq);
     },
     inParty: () => !!useParty.getState().code,
     startQueue,
@@ -456,6 +472,7 @@ export function startPartySync(): () => void {
       const was = lastPartyCode !== null;
       lastPartyCode = state.code;
       endedPlaybackSeq = null;
+      readyPlaybackSeq = null;
       seedAttempted = false;
       autoplaySeed = null;
       loadingVideoId = null;
@@ -464,6 +481,7 @@ export function startPartySync(): () => void {
       else if (was && !state.code) onLeftParty();
     }
     const live = state.connection === 'live';
+    if (!live) readyPlaybackSeq = null;
     const reconnectedAtEnd = !wasLive && live && endedPlaybackSeq === state.playback.seq;
     wasLive = live;
     if (reconnectedAtEnd) onEnded();

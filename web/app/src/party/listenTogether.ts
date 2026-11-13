@@ -382,7 +382,8 @@ export const party = {
   seek: (positionMs: number, ifPlaybackSeq?: number) => control('seek', { positionMs: Math.round(positionMs), ifPlaybackSeq }),
   next: (ifPlaybackSeq?: number, positionMs?: number) =>
     control('next', { ifPlaybackSeq, positionMs: positionMs === undefined ? undefined : Math.round(positionMs) }),
-  previous: () => control('previous'),
+  step: (direction: 'next' | 'previous') => control(direction, { waitForReady: true }),
+  readyForSkip: (ifPlaybackSeq: number) => control('readyForSkip', { ifPlaybackSeq }),
   setTrack: (track: PartyTrack, positionMs = 0, isPlaying = true, queueIndex?: number, ifQueueSeq?: number) =>
     control('setTrack', { track, positionMs: Math.round(positionMs), isPlaying, queueIndex, ifQueueSeq }),
   setQueue: (queue: PartyTrack[], index: number, ifQueueSeq?: number, ifPlaybackSeq?: number) =>

@@ -101,6 +101,7 @@ type PlaybackState struct {
 	StartedBy     *string  `json:"startedBy"`
 	StartedByName *string  `json:"startedByName"`
 	AutoplayEnabled bool   `json:"autoplayEnabled"`
+	PendingStartBy *string `json:"pendingStartBy,omitempty"`
 	ended           bool
 }
 
@@ -132,6 +133,7 @@ func (p *PlaybackState) PositionAt(serverMs int64) int64 {
 }
 
 func (p *PlaybackState) touch(memberId *string) {
+	p.PendingStartBy = nil
 	p.Seq++
 	p.UpdatedBy = memberId
 	p.UpdatedAtMs = clock.NowMs()
@@ -485,12 +487,15 @@ func (p *PlaybackState) MoveUpcoming(memberId *string, fromIdx, toIdx int, video
 	return true
 }
 
-func (p *PlaybackState) Step(memberId *string, delta int, memberName *string) bool {
+func (p *PlaybackState) Step(memberId *string, delta int, memberName *string, waitForReady bool) bool {
 	target := p.QueueIndex + delta
 	if target < 0 || target >= len(p.Queue) {
 		return false
 	}
-	p.SetTrack(memberId, p.Queue[target], 0, true, &target, memberName)
+	p.SetTrack(memberId, p.Queue[target], 0, !waitForReady, &target, memberName)
+	if waitForReady {
+		p.PendingStartBy = memberId
+	}
 	return true
 }
 
@@ -508,6 +513,7 @@ func (p *PlaybackState) ToWire(serverMs int64) map[string]interface{} {
 		"queueLength":         len(p.Queue),
 		"isPlaying":           p.IsPlaying,
 		"positionMs":          p.PositionMs,
+		"pendingStartBy":      p.PendingStartBy,
 		"anchorMs":            p.AnchorMs,
 		"effectivePositionMs": p.PositionAt(serverMs),
 		"updatedBy":           p.UpdatedBy,

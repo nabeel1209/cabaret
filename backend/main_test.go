@@ -293,6 +293,42 @@ func TestWebSocketFlow(t *testing.T) {
 	expectTrack("abc_song", 2)
 	send(protocol.ActionNext, map[string]interface{}{"ifPlaybackSeq": playback["seq"]})
 	send(protocol.ActionPrevious, nil)
+	playback = expectTrack("selected", 1)
+
+	send(protocol.ActionSeek, map[string]interface{}{"positionMs": 8300})
+	readFrame(protocol.FrameState, func(frame map[string]interface{}) bool {
+		return frame["playback"].(map[string]interface{})["positionMs"] == float64(8300)
+	})
+	send(protocol.ActionNext, map[string]interface{}{"waitForReady": true})
+	prepared := expectTrack("abc_song", 2)
+	if prepared["isPlaying"] != false || prepared["positionMs"] != float64(0) || prepared["pendingStartBy"] == nil {
+		t.Fatalf("Next should hold the new track at zero while it loads: %v", prepared)
+	}
+	send(protocol.ActionPrevious, map[string]interface{}{"waitForReady": true})
+	playback = expectTrack("selected", 1)
+	if playback["isPlaying"] != false || playback["positionMs"] != float64(0) || playback["pendingStartBy"] != prepared["pendingStartBy"] {
+		t.Fatalf("Previous should prepare its own track at zero: %v", playback)
+	}
+	send(protocol.ActionReadyForSkip, map[string]interface{}{"ifPlaybackSeq": prepared["seq"]})
+	send(protocol.ActionReadyForSkip, map[string]interface{}{"ifPlaybackSeq": playback["seq"]})
+	resumed := expectTrack("selected", 1)
+	if resumed["seq"] != playback["seq"].(float64)+1 || resumed["isPlaying"] != true ||
+		resumed["positionMs"] != float64(0) || resumed["pendingStartBy"] != nil {
+		t.Fatalf("Only the latest skip should start from zero: %v", resumed)
+	}
+
+	send(protocol.ActionNext, map[string]interface{}{"waitForReady": true})
+	prepared = expectTrack("abc_song", 2)
+	pendingParty, err := store.Get(code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	releasePendingSkip(pendingParty, int(prepared["seq"].(float64)))
+	resumed = expectTrack("abc_song", 2)
+	if resumed["isPlaying"] != true || resumed["positionMs"] != float64(0) || resumed["pendingStartBy"] != nil {
+		t.Fatalf("The timeout should release a pending skip from zero: %v", resumed)
+	}
+	send(protocol.ActionPrevious, nil)
 	expectTrack("selected", 1)
 
 	send(protocol.ActionQueueRemove, map[string]interface{}{"index": 0, "ifQueueSeq": queue["seq"].(float64) - 1})
