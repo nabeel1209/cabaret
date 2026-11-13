@@ -1,4 +1,5 @@
 import type { Track } from '@/data/music/types';
+import type { PartyTrack } from '@/party/models';
 
 /**
  * The three-tier queue's rules, as plain list edits: a port of
@@ -31,6 +32,7 @@ export interface QueueEntry {
   track: Track;
   tier: QueueTier;
   source: QueueSource | null;
+  partyTrack?: PartyTrack;
 }
 
 /** Past this point in a track, back restarts it instead of going to the previous one (QueueSections.kt). */

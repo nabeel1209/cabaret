@@ -358,17 +358,18 @@ function control(action: string, body: Record<string, unknown> = {}): void {
 
 // Keep the selected track and its neighbors inside the default socket message limit.
 function sendQueue(queue: PartyTrack[], index: number, options: Record<string, unknown> = {}): void {
-  const body = () => ({ queue, queueIndex: index, ...options });
+  let items = queue.map(({ addedBy: _addedBy, ...track }) => track);
+  const body = () => ({ queue: items, queueIndex: index, ...options });
   const encoder = new TextEncoder();
   const limit = useParty.getState().maxControlBytes;
   const oversized = () => encoder.encode(JSON.stringify({ type: 'control', action: 'setQueue', ...body() })).length > limit;
-  if (oversized()) queue = queue.map((track) => ({ ...track, thumbnailUrl: null }));
-  while (oversized() && queue.length > 1) {
+  if (oversized()) items = items.map((track) => ({ ...track, thumbnailUrl: null }));
+  while (oversized() && items.length > 1) {
     if (index > 0) {
-      queue = queue.slice(1);
+      items = items.slice(1);
       index--;
     } else {
-      queue = queue.slice(0, -1);
+      items = items.slice(0, -1);
     }
   }
   control('setQueue', body());
@@ -384,7 +385,7 @@ export const party = {
     control('next', { ifPlaybackSeq, positionMs: positionMs === undefined ? undefined : Math.round(positionMs) }),
   step: (direction: 'next' | 'previous') => control(direction, { waitForReady: true }),
   readyForSkip: (ifPlaybackSeq: number) => control('readyForSkip', { ifPlaybackSeq }),
-  setTrack: (track: PartyTrack, positionMs = 0, isPlaying = true, queueIndex?: number, ifQueueSeq?: number) =>
+  setTrack: ({ addedBy: _addedBy, queueEntryId: _queueEntryId, ...track }: PartyTrack, positionMs = 0, isPlaying = true, queueIndex?: number, ifQueueSeq?: number) =>
     control('setTrack', { track, positionMs: Math.round(positionMs), isPlaying, queueIndex, ifQueueSeq }),
   setQueue: (queue: PartyTrack[], index: number, ifQueueSeq?: number, ifPlaybackSeq?: number) =>
     sendQueue(queue, index, { ifQueueSeq, ifPlaybackSeq }),

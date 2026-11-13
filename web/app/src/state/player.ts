@@ -4,6 +4,7 @@ import type { Track } from '@/data/music/types';
 import { extensionQueryKey } from '@/extension/useExtension';
 import { artworkAtPixels } from '@/lib/artwork';
 import { queryClient } from '@/lib/queryClient';
+import type { PartyTrack } from '@/party/models';
 import { extendStation } from '@/playback/queue/builder';
 import {
   applyJump,
@@ -1122,12 +1123,17 @@ function updatePositionState() {
 // ---- The party's door (party/partySync.ts): moves the player, reports nothing ----------
 
 const PARTY_SOURCE: QueueSource = { title: 'Listen Together', type: 'queue' };
+type PartyQueueEntry = Pick<QueueEntry, 'track' | 'tier'> & { partyTrack: PartyTrack };
+
+function asPartyEntry({ track, tier, partyTrack }: PartyQueueEntry): QueueEntry {
+  return { ...asEntry(track, tier, PARTY_SOURCE), partyTrack };
+}
 
 export const partyPlayer = {
   /** Puts the party's running order on the player at [index], at [startSec]; starts it only when [play]. */
-  load(tracks: Track[], tiers: ('user' | 'autoplay')[], index: number, startSec: number, play: boolean): Promise<void> {
+  load(entries: PartyQueueEntry[], index: number, startSec: number, play: boolean): Promise<void> {
     canonical = null;
-    usePlayer.setState({ queue: tracks.map((t, i) => asEntry(t, tiers[i] ?? 'user', PARTY_SOURCE)) });
+    usePlayer.setState({ queue: entries.map(asPartyEntry) });
     return startAt(index, { startSec, autoplay: play });
   },
   play(): void {
@@ -1148,20 +1154,21 @@ export const partyPlayer = {
     audio.currentTime = Math.max(0, seconds);
     updatePositionState();
   },
-  setQueue(tracks: Track[], tiers: ('user' | 'autoplay')[], index: number): void {
+  setQueue(entries: PartyQueueEntry[], index: number): void {
     const state = usePlayer.getState();
-    if (state.index === index && state.queue.length === tracks.length &&
-        state.queue.every((entry, i) => entry.track.videoId === tracks[i]!.videoId && entry.tier === tiers[i])) return;
-    const known = new Map<string, QueueEntry[]>();
+    if (state.index === index && state.queue.length === entries.length &&
+        state.queue.every((entry, i) => entry.partyTrack === entries[i]!.partyTrack)) return;
+    const known = new Map<string | number, QueueEntry[]>();
     for (const entry of state.queue) {
-      const copies = known.get(entry.track.videoId) ?? [];
+      const key = entry.partyTrack?.queueEntryId ?? entry.track.videoId;
+      const copies = known.get(key) ?? [];
       copies.push(entry);
-      known.set(entry.track.videoId, copies);
+      known.set(key, copies);
     }
-    const queue = tracks.map((track, i) => {
-      const entry = known.get(track.videoId)?.shift();
-      const tier = tiers[i] ?? 'user';
-      return entry ? { ...entry, tier } : asEntry(track, tier, PARTY_SOURCE);
+    const queue = entries.map((incoming) => {
+      const { partyTrack, tier } = incoming;
+      const entry = known.get(partyTrack.queueEntryId ?? partyTrack.videoId)?.shift();
+      return entry ? { ...entry, tier, partyTrack } : asPartyEntry(incoming);
     });
     if (index < 0) {
       loadToken++;
@@ -1176,7 +1183,7 @@ export const partyPlayer = {
   cancelMix: cancelCrossfade,
   restoreQueue(queue: QueueEntry[], index: number, startSec: number, autoplay: boolean): void {
     if (index < 0) {
-      partyPlayer.setQueue([], [], -1);
+      partyPlayer.setQueue([], -1);
       return;
     }
     usePlayer.setState({ queue });

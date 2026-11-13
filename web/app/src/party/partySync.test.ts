@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 
 import type { Track } from '@/data/music/types';
-import { asEntry } from '@/playback/queue/timeline';
 import * as playerStore from '@/state/player';
 import { partyPlayer, usePlayer } from '@/state/player';
 import { expect, it, vi } from 'vitest';
@@ -53,8 +52,16 @@ it('sends queue edits, playlist playback, and skips through the shared session',
     usePlayer.getState().playTracks([a, b, c], 1, { title: 'Playlist', type: 'playlist' });
     expect(sent.at(-1)).toMatchObject({ action: 'setQueue', queue: wire, queueIndex: 1, startPlayback: true });
 
-    socket.receive({ type: 'queue', queue: { seq: 1, index: 1, items: wire } });
+    const contributed = { ...wire[2]!, queueEntryId: 3, addedBy: { memberId: 'guest', displayName: 'Guest' } };
+    socket.receive({ type: 'queue', queue: { seq: 1, index: 1, items: [wire[0], wire[1], contributed] } });
     socket.receive({ type: 'state', playback: { ...EMPTY_PLAYBACK, seq: 1, queueSeq: 1, queueIndex: 1, track: wire[1] } });
+    expect(usePlayer.getState().queue[2]?.partyTrack).toMatchObject(contributed);
+    usePlayer.getState().playTrack(a, { title: 'Search', type: 'search' });
+    expect(sent.at(-1)).toMatchObject({ action: 'setQueue', startPlayback: true, ifQueueSeq: 1 });
+    const replacement = sent.at(-1)?.queue as Record<string, unknown>[];
+    expect(replacement[1]?.queueEntryId).toBe(3);
+    expect(replacement[1]).not.toHaveProperty('addedBy');
+
     usePlayer.getState().next();
     expect(sent.at(-1)).toMatchObject({ action: 'next', waitForReady: true });
     usePlayer.getState().previous();
@@ -79,8 +86,8 @@ it('sends queue edits, playlist playback, and skips through the shared session',
     const audio = { currentTime: 32, paused: true, seeking: false, readyState: 0 };
     vi.spyOn(playerStore, 'getAudio').mockReturnValue(audio as HTMLAudioElement);
     let finishLoading!: () => void;
-    const load = vi.spyOn(partyPlayer, 'load').mockImplementation((tracks, tiers, index) => {
-      usePlayer.setState({ index, status: 'loading', queue: tracks.map((item, at) => asEntry(item, tiers[at]!, null)) });
+    const load = vi.spyOn(partyPlayer, 'load').mockImplementation((entries, index) => {
+      usePlayer.setState({ index, status: 'loading', queue: entries.map((entry, at) => ({ ...entry, entryId: String(at), source: null })) });
       return new Promise<void>((resolve) => { finishLoading = resolve; });
     });
     const seek = vi.spyOn(partyPlayer, 'seekTo').mockImplementation((seconds) => { audio.currentTime = seconds; });
@@ -90,7 +97,7 @@ it('sends queue edits, playlist playback, and skips through the shared session',
     const prepared = { ...EMPTY_PLAYBACK, seq: 2, queueSeq: 2, queueIndex: 2, track: wire[0],
       pendingStartBy: 'host', anchorMs: now - 8000 };
     socket.receive({ type: 'state', playback: prepared });
-    expect(load).toHaveBeenCalledWith(expect.any(Array), expect.any(Array), 2, 0, false);
+    expect(load).toHaveBeenCalledWith(expect.any(Array), 2, 0, false);
     expect(sent.filter((frame) => frame.action === 'readyForSkip')).toHaveLength(0);
     expect(seek).not.toHaveBeenCalled();
     const sentWhileLoading = sent.length;

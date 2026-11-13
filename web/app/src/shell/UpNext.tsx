@@ -1,4 +1,5 @@
 import { party, useParty } from '@/party/listenTogether';
+import { PartyAvatar } from '@/party/PartyAvatar';
 import { Infinity as InfinityIcon, MoreHorizontal, X } from 'lucide-react';
 import { useState } from 'react';
 import { Menu, MenuHeader, MenuItem, MenuSeparator, useMenuTrigger } from '@/components/Menu';
@@ -30,6 +31,8 @@ function Row({
   const { origin, close, trigger, onContextMenu } = useMenuTrigger();
   const [over, setOver] = useState(false);
   const { track } = entry;
+  const contributor = entry.partyTrack?.addedBy;
+  const contributorLabel = contributor ? `Added by ${contributor.displayName || 'Someone'}` : null;
 
   return (
     <li
@@ -65,9 +68,20 @@ function Row({
           <X size={12} strokeWidth={3} />
         </button>
       </div>
-      <button className="flex min-w-0 flex-col text-start" onClick={() => jumpTo(at)} aria-label={`Play ${track.title}`}>
+      <button
+        className="flex min-w-0 flex-col text-start"
+        onClick={() => jumpTo(at)}
+        aria-label={contributorLabel ? `Play ${track.title}. ${contributorLabel}` : `Play ${track.title}`}
+      >
         <span className="truncate type-body text-primary">{track.title}</span>
-        <span className="truncate type-body text-secondary">{track.artists.map((a) => a.name).join(', ')}</span>
+        <span className="flex w-full items-center gap-1.5 type-body text-secondary">
+          {contributor && (
+            <span className="flex shrink-0" title={contributorLabel ?? undefined}>
+              <PartyAvatar name={contributor.displayName} url={contributor.avatarUrl} size={16} />
+            </span>
+          )}
+          <span className="truncate">{track.artists.map((a) => a.name).join(', ')}</span>
+        </span>
       </button>
       <div className="relative grid items-center justify-items-end">
         <span className="type-body tabular-nums text-secondary group-hover/row:invisible group-has-[[data-open]]/row:invisible">{formatDuration(track.durationSec)}</span>
@@ -83,6 +97,7 @@ function Row({
       </div>
       {origin && (
         <Menu {...origin} onClose={close} label={track.title}>
+          {contributorLabel && <MenuHeader>{contributorLabel}</MenuHeader>}
           <MenuItem onSelect={() => (close(), jumpTo(at))}>Play Now</MenuItem>
           <MenuItem
             onSelect={() => {

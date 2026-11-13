@@ -13,6 +13,14 @@ export interface PartyTrack {
   durationMs: number | null;
   /** Preserves the queue's shared manual/AutoPlay boundary. */
   fromAutoplay: boolean;
+  queueEntryId?: number;
+  addedBy?: PartyQueueContributor;
+}
+
+export interface PartyQueueContributor {
+  memberId: string;
+  displayName: string;
+  avatarUrl?: string | null;
 }
 
 export interface PartyMember {
@@ -140,6 +148,8 @@ export function trackOf(raw: Partial<PartyTrack>): PartyTrack {
     thumbnailUrl: raw.thumbnailUrl ?? null,
     durationMs: raw.durationMs ?? null,
     fromAutoplay: raw.fromAutoplay ?? false,
+    queueEntryId: raw.queueEntryId,
+    addedBy: raw.addedBy,
   };
 }
 

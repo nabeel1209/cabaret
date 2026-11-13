@@ -16,6 +16,7 @@ import {
   useParty,
   usePartySettings,
 } from '@/party/listenTogether';
+import { PartyAvatar } from '@/party/PartyAvatar';
 import { usePartyMembership } from '@/party/useParty';
 import { usePlayer } from '@/state/player';
 import { Toggle } from './IntegrationSettings';
@@ -164,7 +165,7 @@ function InviteCard({ code, server, signedIn, membership }: { code: string; serv
           </p>
           <div className="flex gap-1.5">
             {data.members.map((m, i) => (
-              <Avatar key={i} name={m.displayName} url={m.avatarUrl} large />
+              <PartyAvatar key={i} name={m.displayName} url={m.avatarUrl} size={36} />
             ))}
           </div>
         </>
@@ -178,15 +179,6 @@ function InviteCard({ code, server, signedIn, membership }: { code: string; serv
         {data?.isFull ? 'This party is full' : membership.busy ? 'Please wait…' : 'Tap to Join'}
       </button>
     </div>
-  );
-}
-
-function Avatar({ name, url, large = false }: { name: string; url: string | null; large?: boolean }) {
-  const className = `grid place-items-center rounded-full bg-quaternary object-cover type-callout-emphasized ${large ? 'size-9' : 'size-6'}`;
-  return url ? (
-    <img className={className} src={url} alt="" referrerPolicy="no-referrer" />
-  ) : (
-    <span className={className}>{name.slice(0, 1).toUpperCase()}</span>
   );
 }
 
@@ -232,10 +224,10 @@ function InParty({ membership }: { membership: Membership }) {
       </h2>
       <section className={settingsUi.group}>
         {state.members.map((m) => (
-          <div key={m.memberId} className={settingsUi.integrationPlain}>
-            <Avatar name={m.displayName} url={m.avatarUrl} />
-            <span className={settingsUi.integrationName}>
-              {m.displayName}
+          <div key={m.memberId} className={settingsUi.integration}>
+            <PartyAvatar name={m.displayName} url={m.avatarUrl} />
+            <span className={`${settingsUi.integrationName} truncate`}>
+              {m.displayName || 'Someone'}
               {m.memberId === state.you?.memberId && <span className="text-secondary"> (you)</span>}
             </span>
             <span className={settingsUi.value}>
