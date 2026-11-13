@@ -81,6 +81,10 @@
   --systemSecondary-onDark: #ffffffa3;
   --systemTertiary-onDark: #ffffff66;
 
+  --lyrics-text: #1f1f1f;
+  --lyrics-muted: #4d4d4d;
+  --lyrics-inactive: #696969;
+
   --keyColor: #d60017;
   --keyColor-rgb: 214, 0, 23;
   --keyColor-rollover: #a20000;
@@ -262,10 +266,18 @@
   color: var(--systemPrimary);
 }
 
-/*
- * The full-screen player always stands on a dark mesh, so it takes the
- * on-dark colours whatever the page's appearance.
- */
+:root[data-theme="dark"],
+[data-lyrics-backdrop] {
+  --lyrics-text: #ffffff;
+  --lyrics-muted: #dedede;
+  --lyrics-inactive: #b3b3b3;
+}
+
+[data-lyrics-backdrop] {
+  --lyrics-hover-strength: 2%;
+}
+
+/* The full-screen player uses on-dark colours in both app appearances. */
 [data-full-screen] {
   color-scheme: dark;
   --systemPrimary: var(--systemPrimary-onDark);

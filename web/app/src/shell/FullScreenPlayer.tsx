@@ -1,5 +1,5 @@
 import { Maximize, Minimize, X } from 'lucide-react';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router';
 import { useMenuTrigger } from '@/components/Menu';
 import {
@@ -162,6 +162,10 @@ export function FullScreenPlayer() {
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const browserFullScreen = useBrowserFullScreen();
   const close = useRef<HTMLButtonElement>(null);
+  const playerRoot = useRef<HTMLDivElement>(null);
+  const setLyricShade = useCallback((opacity: number) => {
+    playerRoot.current?.style.setProperty('--lyrics-shade', String(opacity));
+  }, []);
   // Whether this player put the page in the browser's full screen, so closing it leaves it again.
   const enteredBrowserFullScreen = useRef(false);
 
@@ -234,6 +238,7 @@ export function FullScreenPlayer() {
 
   return (
     <div
+      ref={playerRoot}
       // Over everything but menus and dialogs, which portal above it. The on-dark colours come from tokens.css (data-full-screen).
       // --art, the artwork's side: Apple's 461px at 1440px wide, and never taller than the screen leaves room for.
       className="fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate animate-enter overflow-hidden text-primary [--art:min(32vw,calc(100dvh-330px),720px)] motion-reduce:[animation-name:fade-in] max-md:[--art:min(84vw,calc(100dvh-330px),420px)]"
@@ -247,7 +252,7 @@ export function FullScreenPlayer() {
       onKeyDown={wake}
       style={theater && playing && idle ? { cursor: 'none' } : undefined}
     >
-      <MeshBackdrop artworkUrl={nowPlaying.artworkUrl} playing={playing} />
+      <MeshBackdrop artworkUrl={nowPlaying.artworkUrl} playing={playing} onLyricShade={setLyricShade} />
       {theater && (
         <div className="absolute inset-0 animate-fade-in bg-black">
           <VideoSurface fit="contain" className="size-full" />
@@ -280,7 +285,7 @@ export function FullScreenPlayer() {
                 column
                   ? 'grid-cols-[var(--art)_minmax(0,38vw)] max-md:grid-cols-[minmax(0,1fr)] max-md:grid-rows-[minmax(0,1fr)_auto] max-md:items-stretch max-md:gap-y-4'
                   : 'grid-cols-[var(--art)]'
-              }`
+              }${showLyrics ? ' isolate' : ''}`
         }
         data-lyrics={column || undefined}
       >
@@ -380,7 +385,7 @@ export function FullScreenPlayer() {
         </section>
 
         {showLyrics && (
-          <section className="flex min-h-0 animate-fade-in self-stretch" aria-label="Lyrics">
+          <section className="lyrics-backdrop flex min-h-0 self-stretch" aria-label="Lyrics">
             <LyricsPanel variant="full" />
           </section>
         )}

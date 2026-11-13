@@ -13,6 +13,30 @@ const FADE_MS = 1200;
 /** Before the artwork is read, and when it can't be: a neutral dark grey. */
 const FALLBACK: Rgb[] = Array.from({ length: GRID * GRID }, () => [52, 52, 56]);
 
+const toLinear = (value: number) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+const LYRIC_HOVER_ALPHA = 0.02;
+const withLyricHover = (value: number) => value * (1 - LYRIC_HOVER_ALPHA) + LYRIC_HOVER_ALPHA;
+const LYRIC_LUMINANCE_LIMIT = toLinear(withLyricHover(64 / 255));
+
+function lyricShade(cells: Rgb[]): number {
+  // The mesh only blends the palette's channels. Allow for the grain overlay or GPU dithering.
+  const brightest = cells.reduce<Rgb>(
+    ([r, g, b], cell) => [Math.max(r, cell[0]), Math.max(g, cell[1]), Math.max(b, cell[2])],
+    FALLBACK[0]!,
+  ).map((channel) => Math.min(255, channel + 16) / 255);
+  let low = 0.16;
+  let high = 0.75;
+  for (let step = 0; step < 8; step++) {
+    const shade = (low + high) / 2;
+    const [r, g, b] = brightest.map((channel) => toLinear(withLyricHover(channel * (1 - shade))));
+    const luminance = 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    // Keep the same luminance ceiling as 75% black over white, with less shade on darker artwork.
+    if (luminance > LYRIC_LUMINANCE_LIMIT) low = shade;
+    else high = shade;
+  }
+  return high;
+}
+
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 function useReducedMotion(): boolean {
   return useSyncExternalStore(
@@ -201,7 +225,11 @@ function canvasRenderer(canvas: HTMLCanvasElement): Renderer | null {
  * It moves only while the music plays and motion is allowed, cross-fades to
  * each new track's colours, and draws nothing while the tab is hidden.
  */
-export function MeshBackdrop({ artworkUrl, playing }: { artworkUrl: string | null; playing: boolean }) {
+export function MeshBackdrop({ artworkUrl, playing, onLyricShade }: {
+  artworkUrl: string | null;
+  playing: boolean;
+  onLyricShade: (opacity: number) => void;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const still = useReducedMotion();
   const animate = playing && !still;
@@ -246,6 +274,7 @@ export function MeshBackdrop({ artworkUrl, playing }: { artworkUrl: string | nul
     let frame = 0;
     let last = performance.now();
     let drawn = -Infinity;
+    let shadedPalette: Rgb[] | null = null;
     const tick = (now: number) => {
       frame = 0;
       if (animate) s.seconds += Math.min(now - last, 100) / 1000;
@@ -254,7 +283,12 @@ export function MeshBackdrop({ artworkUrl, playing }: { artworkUrl: string | nul
       if (now - drawn >= FRAME_MS - 1) {
         drawn = now;
         // Ease out, so the old colours let go quickly and the new ones settle.
-        renderer.draw(fade < 1 ? mix(s.from, s.to, 1 - (1 - fade) ** 3) : s.to, s.seconds);
+        const cells = fade < 1 ? mix(s.from, s.to, 1 - (1 - fade) ** 3) : s.to;
+        if (cells !== shadedPalette) {
+          onLyricShade(lyricShade(cells));
+          shadedPalette = cells;
+        }
+        renderer.draw(cells, s.seconds);
       }
       if (animate || fade < 1) frame = requestAnimationFrame(tick);
     };
@@ -280,7 +314,7 @@ export function MeshBackdrop({ artworkUrl, playing }: { artworkUrl: string | nul
       renderer.dispose();
       s.wake = () => {};
     };
-  }, [animate, generation, fallback]);
+  }, [animate, generation, fallback, onLyricShade]);
 
   return (
     <div className={backdrop} aria-hidden="true" data-fallback={fallback || undefined}>

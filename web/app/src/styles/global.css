@@ -225,6 +225,33 @@
   backdrop-filter: var(--glassMaterialBackdropFilter);
 }
 
+@utility lyrics-backdrop {
+  position: relative;
+
+  &::before {
+    /* Ease the fade across the backdrop. Full shade starts at the lyric column. */
+    --lyrics-feather: clamp(176px, 32vw, 480px);
+    --lyrics-fade-stops: transparent,
+      rgb(0 0 0 / 12%) calc(var(--lyrics-feather) * 0.25),
+      rgb(0 0 0 / 50%) calc(var(--lyrics-feather) * 0.5),
+      rgb(0 0 0 / 88%) calc(var(--lyrics-feather) * 0.75),
+      black var(--lyrics-feather);
+    content: '';
+    position: absolute;
+    inset: -64px -100vw -64px calc(-1 * var(--lyrics-feather));
+    z-index: -1;
+    pointer-events: none;
+    opacity: var(--lyrics-shade, 0.75);
+    background: linear-gradient(to right, var(--lyrics-fade-stops));
+
+    @variant max-md {
+      --lyrics-feather: clamp(120px, 23dvh, 220px);
+      inset: -64px -24px calc(-1 * var(--lyrics-feather));
+      background: linear-gradient(to top, var(--lyrics-fade-stops));
+    }
+  }
+}
+
 /* The player pill's glass: blurred fill and drop shadow (::before), 0.5px inner stroke (::after). */
 @utility glass-pill {
   isolation: isolate;

@@ -1,10 +1,10 @@
 // Registers <am-lyrics>.
 import '@uimaxbai/am-lyrics/am-lyrics.js';
 import { Check, ChevronDown, Loader2, Minus, Settings2 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useCanvas } from '@/data/spotify/canvas';
 import { getBridge } from '@/extension/bridge';
-import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
+import { Menu, MenuHeader, MenuItem, MenuSeparator, useMenuTrigger } from '@/components/Menu';
 import { LyricClock } from '@/lyrics/clock';
 import { onUngrantedChange, ungrantedOrigins } from '@/lyrics/http';
 import type { SourceState } from '@/lyrics/repository';
@@ -19,7 +19,7 @@ type AmLyricsElement = HTMLElement & {
   ttml?: string;
   interpolate: boolean;
   autoScroll: boolean;
-  highlightColor: string;
+  noBlur: boolean;
   fontFamily?: string;
   updateComplete?: Promise<unknown>;
 };
@@ -64,16 +64,34 @@ function useLyricFont(): boolean {
   return ready;
 }
 
-/**
- * am-lyrics fades the four lines either side of the current one (0.7, 0.58,
- * 0.46) and leaves every line past them at its base 0.8, so the fifth line on
- * came back brighter. Those stay at the farthest step. Gaps keep their own
- * opacity, and the library's !important rules (scrolling by hand, unsynced
- * lyrics) still win.
- */
-const FAR_LINES =
-  '.lyrics-line:not(.active):not(.pre-active):not(.lyrics-activest):not(.post-active-line):not(.next-active-line)' +
-  ':not(.prev-2):not(.prev-3):not(.next-2):not(.next-3):not(.lyrics-gap) { opacity: 0.46; }';
+// Keep inactive text readable and mark the line at the actual playback time.
+const LYRIC_CONTRAST = `
+  :host {
+    --lyplus-text-secondary: var(--lyrics-muted);
+    --am-lyrics-highlight-surface: var(--lyrics-hover);
+  }
+  .lyrics-container .lyrics-line:not(.lyrics-gap) { opacity: 1 !important; }
+  /* Switch text and surface colors together when the theme or Canvas changes. */
+  .lyrics-container .lyrics-line:not(.lyrics-gap) .lyrics-syllable,
+  .lyrics-container .lyrics-line:not(.lyrics-gap) .lyrics-syllable span.char {
+    transition-property: transform !important;
+  }
+  .lyrics-line:not(.lyrics-gap) .lyrics-syllable.line-synced { opacity: 1 !important; }
+  .lyrics-translation-container,
+  .lyrics-romanization-container { opacity: 1; transition: none; }
+  .lyrics-container:not(.is-unsynced) .lyrics-line:not(.lyrics-gap) .main-vocal-container {
+    --lyplus-text-secondary: var(--lyrics-inactive);
+  }
+  .lyrics-container:not(.is-unsynced) .lyrics-line:not(.active, .lyrics-gap) .main-vocal-container {
+    --lyplus-text-primary: var(--lyrics-inactive);
+  }
+  .lyrics-container:not(.is-unsynced) .lyrics-line:not(.active) .main-vocal-container .lyrics-syllable.line-synced {
+    color: var(--lyplus-text-secondary) !important;
+  }
+  .lyrics-container:not(.is-unsynced) .lyrics-line:not(.active) .main-vocal-container .lyrics-syllable.line-synced span.char {
+    background-color: var(--lyplus-text-secondary) !important;
+  }
+`;
 
 /**
  * The full-screen player's sizing (report §7): its line size, set on the host
@@ -109,9 +127,9 @@ function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
     el.ttml = ttml;
     el.interpolate = true;
     el.autoScroll = true;
-    el.highlightColor = '#ffffff';
+    el.noBlur = true;
     el.fontFamily = LYRIC_FONT;
-    el.className = 'block min-h-0 flex-1 overflow-hidden [--am-lyrics-highlight-color:#fff]';
+    el.className = 'block min-h-0 flex-1 overflow-hidden [--am-lyrics-highlight-color:var(--lyrics-text)]';
     el.toggleAttribute('data-full', full);
     const onLineClick = (event: Event) => {
       const timestamp = (event as CustomEvent<{ timestamp: number }>).detail?.timestamp;
@@ -120,26 +138,14 @@ function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
     el.addEventListener('line-click', onLineClick);
     host.current?.append(el);
     element.current = el;
-    const unmounted = new AbortController();
     void Promise.resolve(el.updateComplete).then(() => {
       const root = el.shadowRoot;
       if (!root) return;
       const sheet = new CSSStyleSheet();
-      sheet.replaceSync(HIDE_FOOTER + FAR_LINES + FULL_SIZE);
+      sheet.replaceSync(HIDE_FOOTER + LYRIC_CONTRAST + FULL_SIZE);
       root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
-      // The full-screen column fades its top edge, but am-lyrics' toolbar
-      // (romanize, translate, download) sits at the top of the same scroller
-      // until the lines push it away. The fade grows with the scroll instead,
-      // so the toolbar is never under it.
-      const scroller = root.querySelector('.lyrics-container');
-      const target = host.current;
-      if (!full || !scroller || !target) return;
-      const fade = () => target.style.setProperty('--lyrics-top-fade', `${Math.min(scroller.scrollTop, 80)}px`);
-      fade();
-      scroller.addEventListener('scroll', fade, { passive: true, signal: unmounted.signal });
     });
     return () => {
-      unmounted.abort();
       el.removeEventListener('line-click', onLineClick);
       el.remove();
       element.current = null;
@@ -215,17 +221,7 @@ function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
     };
   }, [deck, videoId, ttml, mixing]);
 
-  // am-lyrics renders and scrolls itself; it only needs the space. Full screen fades it out at the top and bottom.
-  return (
-    <div
-      ref={host}
-      className={
-        full
-          ? 'flex min-h-0 flex-1 [mask-image:linear-gradient(180deg,transparent,#000_var(--lyrics-top-fade,0px),#000_50%,transparent)]'
-          : 'flex min-h-0 flex-1'
-      }
-    />
-  );
+  return <div ref={host} className="flex min-h-0 flex-1" />;
 }
 
 function useUngranted(): string[] {
@@ -242,9 +238,8 @@ function ProviderPicker({ current, full }: { current: LyricsSourceId | null; ful
   const states = useLyricsUi((s) => s.states[videoId]) ?? NO_STATES;
   const picked = useLyricsUi((s) => s.picked[videoId]);
   const pick = useLyricsUi((s) => s.pick);
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const { origin, close, trigger } = useMenuTrigger();
   const [settings, setSettings] = useState(false);
-  const close = useCallback(() => setAnchor(null), []);
   const label = current ? sourceById(current)?.label : 'Lyrics';
 
   return (
@@ -252,27 +247,26 @@ function ProviderPicker({ current, full }: { current: LyricsSourceId | null; ful
     <div
       className={
         full
-          ? 'flex items-center justify-between pb-1 opacity-0 transition-opacity duration-200 group-hover/panel:opacity-100 focus-within:opacity-100'
+          ? 'flex items-center justify-between px-1 pt-2 pb-1 transition-opacity duration-200 [@media(hover:hover)]:opacity-0 group-hover/panel:opacity-100 focus-within:opacity-100'
           : 'flex items-center justify-between px-4 pt-4 pb-1'
       }
     >
       <button
-        className="inline-flex items-center gap-1 rounded-[8px] px-2 py-1 type-callout-emphasized text-secondary hover:bg-quinary"
-        aria-haspopup="menu"
-        onClick={(e) => setAnchor(e.currentTarget)}
+        className="inline-flex items-center gap-1 rounded-[8px] px-2 py-1 type-callout-emphasized hover:bg-(--lyrics-hover)"
+        {...trigger}
       >
         <span>{label}</span>
         <ChevronDown size={14} />
       </button>
       <button
-        className="grid size-7 place-items-center rounded-[8px] text-secondary hover:bg-quinary"
+        className="grid size-7 place-items-center rounded-[8px] hover:bg-(--lyrics-hover)"
         aria-label="Lyric settings"
         onClick={() => setSettings(true)}
       >
         <Settings2 size={16} />
       </button>
-      {anchor && (
-        <Menu anchor={anchor} placement="below-end" onClose={close} label="Lyrics provider">
+      {origin && (
+        <Menu {...origin} placement="below-end" onClose={close} label="Lyrics provider">
           <MenuItem checked={!picked} onSelect={() => (close(), pick(videoId, null))}>
             Best available
           </MenuItem>
@@ -311,13 +305,13 @@ function ProviderPicker({ current, full }: { current: LyricsSourceId | null; ful
 function PermissionNotice({ origins }: { origins: string[] }) {
   const names = origins.map((o) => new URL(o).host.replace(/^www\./, ''));
   return (
-    <div className="mx-4 my-1.5 flex items-center gap-2.5 rounded-[10px] bg-quinary px-2.5 py-2 type-callout text-secondary">
+    <div className="mx-4 my-1.5 flex items-center gap-2.5 rounded-[10px] bg-(--lyrics-hover) px-2.5 py-2 type-callout">
       <span>
         {names.slice(0, 2).join(', ')}
         {names.length > 2 ? ` and ${names.length - 2} more` : ''} need the extension’s permission.
       </span>
       <button
-        className="flex-none type-callout-emphasized text-key"
+        className="flex-none type-callout-emphasized text-(--lyrics-text) underline"
         // The notice stays until the extension confirms the grant (checked when this tab comes back).
         onClick={() => void getBridge()?.call('lyrics.requestPermissions', { origins })}
       >
@@ -351,7 +345,7 @@ function CanvasBackdrop({ url }: { url: string }) {
     <video
       ref={video}
       key={url}
-      className="absolute top-[-5%] left-[-5%] -z-1 size-[27.5%] origin-[0_0] scale-400 object-cover opacity-0 blur-[3px] transition-opacity duration-600 [mask-image:linear-gradient(to_bottom,rgb(0_0_0/1),rgb(0_0_0/0.85))] data-ready:opacity-85"
+      className="absolute top-[-5%] left-[-5%] -z-1 size-[27.5%] origin-[0_0] scale-400 object-cover opacity-0 blur-[3px] transition-opacity duration-600 data-ready:opacity-[0.17]"
       data-ready={ready || undefined}
       src={url}
       muted
@@ -365,7 +359,7 @@ function CanvasBackdrop({ url }: { url: string }) {
   );
 }
 
-const panel = 'group/panel relative isolate flex min-h-0 flex-1 flex-col overflow-hidden';
+const panel = 'group/panel relative isolate flex min-h-0 flex-1 flex-col overflow-hidden text-(--lyrics-muted) [--lyrics-hover:color-mix(in_srgb,var(--lyrics-text)_var(--lyrics-hover-strength,8%),transparent)]';
 // The full-screen player's column (report §7): lines 26px, then 30px from 980px, 36px from 1320px and 42px from 1680px.
 const fullSizes =
   '[--bitchord-lyric-size:26px] min-[980px]:[--bitchord-lyric-size:30px] min-[1320px]:[--bitchord-lyric-size:36px] min-[1680px]:[--bitchord-lyric-size:42px]';
@@ -387,14 +381,16 @@ export function LyricsPanel({ variant = 'panel' }: { variant?: 'panel' | 'full' 
   const fontReady = useLyricFont();
   const result = lyrics.data;
   const full = variant === 'full';
+  const showCanvas = !full && !!canvas;
+  const surface = full ? `animate-fade-in px-2.5 ${fullSizes}` : showCanvas ? 'bg-[#161618]' : 'bg-page';
   const empty = full
-    ? 'flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center type-title-3 text-secondary'
-    : 'flex flex-1 flex-col items-center justify-center gap-2 px-6 pb-20 text-center type-[400_12px/16px] text-secondary';
-  const emptyTitle = full ? 'type-title-1-emphasized text-primary' : 'type-[600_12px/16px]';
+    ? 'flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center type-title-3'
+    : 'flex flex-1 flex-col items-center justify-center gap-2 px-6 pb-20 text-center type-[400_12px/16px]';
+  const emptyTitle = full ? 'type-title-1-emphasized text-(--lyrics-text)' : 'type-[600_12px/16px] text-(--lyrics-text)';
 
   return (
-    <div className={full ? `${panel} ${fullSizes}` : panel}>
-      {canvas && variant === 'panel' && <CanvasBackdrop url={canvas} />}
+    <div className={`${panel} ${surface}`} data-lyrics-backdrop={full || showCanvas || undefined}>
+      {showCanvas && <CanvasBackdrop url={canvas} />}
       <ProviderPicker current={result?.source ?? null} full={full} />
       {/* Only worth raising when nothing was found: then the hosts behind the extension might have it. */}
       {ungranted.length > 0 && !result && !lyrics.isFetching && <PermissionNotice origins={ungranted} />}
