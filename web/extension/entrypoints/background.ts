@@ -15,6 +15,7 @@ import { grantedOrigins, lyricsFetch, requestOrigins } from '../lib/lyricsFetch'
 import { installRules } from '../lib/rules';
 import { authState, invalidateAccounts, isSessionCookie, selectChannel, setConnected } from '../lib/ytAuth';
 import * as spotify from '../lib/spotify';
+import { fetchPublicSpotifyPlaylist } from '../lib/spotifyPublicPlaylist';
 import { ytFetch } from '../lib/ytFetch';
 
 declare const __SITE_ORIGINS__: string[];
@@ -24,7 +25,7 @@ const ALLOWED_ORIGINS = new Set(__SITE_ORIGINS__);
 const OWN_ORIGIN = new URL(browser.runtime.getURL('/')).origin;
 
 /** Grows as each phase lands its methods; Discord only in builds that include it. */
-const CAPABILITIES: Capability[] = ['yt', 'yt.auth', 'yt.stats', 'lyrics', 'spotify', ...(discord.AVAILABLE ? (['discord'] as const) : [])];
+const CAPABILITIES: Capability[] = ['yt', 'yt.auth', 'yt.stats', 'lyrics', 'spotify', 'spotify.import', ...(discord.AVAILABLE ? (['discord'] as const) : [])];
 
 function originOf(sender: Browser.runtime.MessageSender): string | null {
   if (sender.origin) return sender.origin;
@@ -121,6 +122,10 @@ async function handle(request: BridgeRequest): Promise<BridgeResponse> {
           request.id,
           await spotify.playlistInfo((request as BridgeRequest<'spotify.playlist'>).params.playlistId),
         );
+      case 'spotify.publicPlaylist':
+        return okResponse<'spotify.publicPlaylist'>(request.id, await fetchPublicSpotifyPlaylist(
+          (request as BridgeRequest<'spotify.publicPlaylist'>).params?.playlistId,
+        ));
       case 'spotify.searchTracks':
         return okResponse<'spotify.searchTracks'>(
           request.id,

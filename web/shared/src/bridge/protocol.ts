@@ -16,7 +16,7 @@ export const BRIDGE_CHANNEL = 'bitchord-bridge';
 export const EVENTS_PORT = 'bitchord-events';
 
 /** What the installed extension can do; `ping` reports it. */
-export type Capability = 'yt' | 'yt.auth' | 'yt.stats' | 'addon' | 'lyrics' | 'spotify' | 'discord';
+export type Capability = 'yt' | 'yt.auth' | 'yt.stats' | 'addon' | 'lyrics' | 'spotify' | 'spotify.import' | 'discord';
 
 export type BrowserFamily = 'chromium' | 'firefox';
 
@@ -109,6 +109,12 @@ export interface SpotifyTrack {
   album: string | null;
   durationMs: number;
   imageUrl: string | null;
+}
+
+export interface PublicSpotifyPlaylist {
+  name: string;
+  tracks: SpotifyTrack[];
+  mayBeTruncated: boolean;
 }
 
 /** One page of a Spotify list: `raw` counts the entries before filtering, which is what advances the offset. */
@@ -207,6 +213,7 @@ export interface BridgeMethods {
   'spotify.playlists': { params: { offset: number }; result: SpotifyPage<SpotifyPlaylist> };
   /** A playlist's (or Liked Songs') tracks, 100 at a time. */
   'spotify.tracks': { params: { playlistId: string; offset: number }; result: SpotifyPage<SpotifyTrack> };
+  'spotify.publicPlaylist': { params: { playlistId: string }; result: PublicSpotifyPlaylist };
   'spotify.playlist': {
     params: { playlistId: string };
     result: { name: string; owner: string | null; imageUrl: string | null; total: number };
