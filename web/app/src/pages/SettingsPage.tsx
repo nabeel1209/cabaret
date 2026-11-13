@@ -112,6 +112,7 @@ export default function SettingsPage() {
             <span className={settingsUi.integrationName}>Spotify</span>
             {present ? <SpotifyIntegration /> : <span className={settingsUi.value}>Needs the extension</span>}
           </div>
+          <LinkRow to="/spotify/import" icon={<Glyph Icon={SiSpotify} color="#1ed760" />} title="Import from Spotify" />
           {present && discord.state === 'ready' && discord.discord.available && (
             <LinkRow to="/settings/discord" icon={<Glyph Icon={SiDiscord} color="#5865f2" />} title="Discord" value={discordText} />
           )}

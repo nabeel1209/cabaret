@@ -12,6 +12,8 @@ import { getBridge } from '@/extension/bridge';
 
 export const LIKED_ID = 'liked';
 
+export const SPOTIFY_MATCH_PARALLELISM = 6;
+
 function bridge() {
   const b = getBridge();
   if (!b) throw new Error('The BitChord extension is not installed');
@@ -80,8 +82,9 @@ const matched = new Map<string, Track | null>();
  * the best candidate by title, artist, length and album, and failing that
  * the search's first hit (SpotifyImporter.matchTrack).
  */
-export async function matchToYouTube(track: SpotifyTrack): Promise<Track | null> {
-  if (matched.has(track.id)) return matched.get(track.id)!;
+export async function matchToYouTube(track: SpotifyTrack, strict = false): Promise<Track | null> {
+  const key = `${track.id}:${strict}`;
+  if (matched.has(key)) return matched.get(key)!;
   const query = [track.title, track.artist].filter((s) => s.trim()).join(' ');
   const candidates = await searchSongs(query);
   const target = {
@@ -91,9 +94,9 @@ export async function matchToYouTube(track: SpotifyTrack): Promise<Track | null>
     album: track.album,
   };
   const scored = best(candidates.map((c) => ({ ...candidateOf(c), track: c })), target);
-  const found = scored?.track ?? candidates[0] ?? null;
+  const found = scored?.track ?? (strict ? null : candidates[0] ?? null);
   const result = found && { ...found, thumbnail: found.thumbnail ?? track.imageUrl };
-  matched.set(track.id, result);
+  matched.set(key, result);
   return result;
 }
 

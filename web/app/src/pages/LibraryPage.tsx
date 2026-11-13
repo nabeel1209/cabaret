@@ -1,5 +1,6 @@
+import { ListPlus } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { Navigate, useParams } from 'react-router';
+import { Link, Navigate, useParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
 import { CircleLockup, SquareLockup, VideoLockup } from '@/components/music/Lockups';
 import { EmptyState, LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
@@ -40,11 +41,23 @@ export default function LibraryPage() {
 
   if (!isLibrarySection(section)) return <Navigate to="/home" replace />;
   const title = LIBRARY_SECTIONS[section].title;
-  if (missing) return <NeedsExtension what="your library" />;
+  const playlistHeader = section === 'playlists' ? (
+    <PageHeader title={title} action={
+      <Link
+        to="/spotify/import"
+        className="inline-flex min-h-9 items-center gap-2 rounded-pill bg-key px-4 type-body-emphasized text-page hover:bg-key-rollover focus-visible:bg-key-rollover"
+      >
+        <ListPlus size={17} aria-hidden="true" />
+        Import from Spotify
+      </Link>
+    } />
+  ) : null;
+  const header = playlistHeader ?? <PageHeader title={title} />;
+  if (missing) return <>{playlistHeader}<NeedsExtension what="your library" /></>;
   if (auth.state === 'ready' && !signedIn) {
     return (
       <>
-        <PageHeader title={title} />
+        {header}
         <EmptyState
           title="Sign in to see your library"
           detail="BitChord uses the YouTube Music account this browser is signed in to. Sign in on music.youtube.com, then come back."
@@ -52,14 +65,20 @@ export default function LibraryPage() {
       </>
     );
   }
-  if (library.isError && !library.data) return <LoadError error={library.error} onRetry={() => void library.refetch()} />;
-  if (!library.data) return <PlainSkeleton />;
+  if (library.isError && !library.data) {
+    return <>{playlistHeader}<LoadError error={library.error} onRetry={() => void library.refetch()} /></>;
+  }
+  if (!library.data) {
+    return playlistHeader ? (
+      <>{playlistHeader}<p className="mx-(--body-gutter) mt-4 type-body text-secondary" role="status">Loading playlists…</p></>
+    ) : <PlainSkeleton />;
+  }
 
   const grid = library.data.pages.flatMap((page) => page.data.grid);
   const tracks = library.data.pages.flatMap((page) => page.data.tracks);
   return (
     <>
-      <PageHeader title={title} />
+      {header}
       {!grid.length && !tracks.length && <EmptyState title="Nothing here yet" />}
       {grid.length > 0 && (
         <ul className={seeAllGrid} data-wide={grid.every((i) => i.wide) || undefined}>

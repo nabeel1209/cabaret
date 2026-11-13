@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
 import { SquareLockup } from '@/components/music/Lockups';
 import { EmptyState, LoadError, NeedsExtension, stateStyles } from '@/components/music/States';
@@ -7,6 +8,10 @@ import { useExtension } from '@/extension/useExtension';
 import { openSpotifySignIn, useRefreshSpotifyAuth, useSetSpotifyConnected, useSpotifyAuth } from '@/extension/useSpotifyAuth';
 import { PlainSkeleton } from '@/skeletons/PageSkeletons';
 import { seeAllGrid } from './pageStyles';
+
+function SpotifyHeader() {
+  return <><PageHeader title="Spotify" /><Link to="/spotify/import" className="mx-(--body-gutter) my-3 inline-block type-body-emphasized text-key hover:underline">Import from Spotify</Link></>;
+}
 
 /**
  * The signed-in Spotify account's playlists (SpotifyLibraryScreen): this page
@@ -25,7 +30,7 @@ export default function SpotifyPage() {
   if (auth.state === 'unavailable') {
     return (
       <>
-        <PageHeader title="Spotify" />
+        <SpotifyHeader />
         <EmptyState title="Update the extension" detail="This version of the BitChord extension doesn’t include Spotify yet." />
       </>
     );
@@ -39,7 +44,7 @@ export default function SpotifyPage() {
         : ['Couldn’t read your Spotify account', state.problem ?? 'Spotify didn’t answer.', 'Try Again'];
     return (
       <>
-        <PageHeader title="Spotify" />
+        <SpotifyHeader />
         <div className={stateStyles.state}>
           <p className={stateStyles.title}>{title}</p>
           <p className={stateStyles.detail}>{detail}</p>
@@ -73,7 +78,7 @@ export default function SpotifyPage() {
   }));
   return (
     <>
-      <PageHeader title="Spotify" />
+      <SpotifyHeader />
       {!items.length && <EmptyState title="No playlists yet" />}
       <ul className={seeAllGrid}>
         {items.map((item) => (

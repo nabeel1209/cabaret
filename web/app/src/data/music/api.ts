@@ -275,16 +275,18 @@ export async function addToPlaylist(playlistId: string, videoId: string): Promis
   });
 }
 
+export type PlaylistPrivacy = 'PRIVATE' | 'UNLISTED' | 'PUBLIC';
+
 /**
- * A new private playlist holding [videoIds], as YtMusicRepository.createPlaylist
+ * A new playlist holding [videoIds], as YtMusicRepository.createPlaylist
  * makes one (InnerTube `playlist/create`). Returns its id, without the VL.
  */
-export async function createPlaylist(title: string, videoIds: string[], description = ''): Promise<string> {
+export async function createPlaylist(title: string, videoIds: string[], description = '', privacyStatus: PlaylistPrivacy = 'PRIVATE'): Promise<string> {
   const yt = await getSignedInnertube();
   const response = await yt.actions.execute('/playlist/create', {
     title,
     description,
-    privacyStatus: 'PRIVATE',
+    privacyStatus,
     videoIds,
     client: 'YTMUSIC',
   });

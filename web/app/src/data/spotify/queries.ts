@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import type { SpotifyTrack } from '@bitchord/shared/bridge';
 import type { Track } from '@/data/music/types';
 import { useSpotifyAuth, useSpotifySignedIn } from '@/extension/useSpotifyAuth';
-import { fetchSpotifyPlaylistInfo, fetchSpotifyPlaylists, fetchSpotifyTracks, matchToYouTube, pendingTrack } from './api';
+import { fetchSpotifyPlaylistInfo, fetchSpotifyPlaylists, fetchSpotifyTracks, matchToYouTube, pendingTrack, SPOTIFY_MATCH_PARALLELISM } from './api';
 
 export function useSpotifyPlaylists() {
   const signedIn = useSpotifySignedIn();
@@ -24,9 +24,6 @@ export function useSpotifyPlaylistInfo(playlistId: string) {
     staleTime: 5 * 60_000,
   });
 }
-
-/** How many tracks are looked up on YouTube Music at once (MainViewModel.SPOTIFY_MATCH_PARALLELISM). */
-const MATCH_PARALLELISM = 6;
 
 export interface SpotifyRows {
   status: 'loading' | 'ready' | 'error';
@@ -93,7 +90,7 @@ class PlaylistJob {
 
   /** Keeps up to MATCH_PARALLELISM lookups going, in order, while someone is looking. */
   private pump() {
-    while (this.inFlight.size < MATCH_PARALLELISM && this.listeners.size > 0) {
+    while (this.inFlight.size < SPOTIFY_MATCH_PARALLELISM && this.listeners.size > 0) {
       const index = this.state.rows.findIndex((r, i) => r.unavailable === 'matching' && !this.inFlight.has(i));
       if (index < 0) return;
       this.inFlight.add(index);
