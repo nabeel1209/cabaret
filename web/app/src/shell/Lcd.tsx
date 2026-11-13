@@ -1,6 +1,7 @@
 import { Maximize2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
+import losslessIcon from '@/assets/lossless.svg';
 import { LogoMark } from '@/components/icons/LogoMark';
 import { ExplicitBadge } from '@/components/music/ExplicitBadge';
 import { VideoSurface } from '@/components/music/VideoSurface';
@@ -13,7 +14,7 @@ import { usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
 import { useHasVideo } from '@/state/video';
 import { albumPageFor, artistPageFor } from './nowPlayingLinks';
-import { MixWindowHighlight } from './NerdStats';
+import { describeStream, MixWindowHighlight } from './NerdStats';
 import { useScrubber } from './useScrubber';
 
 // The title and each artist: plain until hovered, then underlined on their own.
@@ -113,7 +114,8 @@ export function Lcd({ message }: { message: string | null }) {
     );
   }
 
-  const { videoId, title, artist } = nowPlaying;
+  const { videoId, title, artist, stream } = nowPlaying;
+  const quality = stream?.lossless ? 'Lossless' : stream?.bitrateKbps ? `${stream.bitrateKbps} kbps` : stream?.codec;
   const album = track?.album ?? null;
   return (
     <div
@@ -149,7 +151,7 @@ export function Lcd({ message }: { message: string | null }) {
         </span>
       </button>
       {/* Over the seek line, the names soften into the background so the times can sit over them. */}
-      <div className="flex min-w-0 flex-col transition-[filter,opacity] group-has-[[data-scrubber]:hover]/lcd:opacity-30 group-has-[[data-scrubber]:hover]/lcd:blur-[3px] group-has-[[data-dragging]]/lcd:opacity-30 group-has-[[data-dragging]]/lcd:blur-[3px]">
+      <div className="@container/lcd-details flex min-w-0 flex-col transition-[filter,opacity] group-has-[[data-scrubber]:hover]/lcd:opacity-30 group-has-[[data-scrubber]:hover]/lcd:blur-[3px] group-has-[[data-dragging]]/lcd:opacity-30 group-has-[[data-dragging]]/lcd:blur-[3px]">
         {title ? (
           // The song's name opens its album; an explicit song carries the E after it.
           <div className="flex min-w-0 items-center">
@@ -170,9 +172,22 @@ export function Lcd({ message }: { message: string | null }) {
         ) : message ? (
           <span className="truncate type-callout-medium text-secondary" role="status">{message}</span>
         ) : (
-          <span className="truncate type-callout-medium text-secondary">
-            {artist ? <Credits videoId={videoId} line={artist} artists={track?.artists ?? []} /> : status === 'loading' ? 'Loading…' : ''}
-          </span>
+          <div className="flex min-w-0 items-center gap-1.5 text-secondary">
+            <span className="min-w-0 truncate type-callout-medium">
+              {artist ? <Credits videoId={videoId} line={artist} artists={track?.artists ?? []} /> : status === 'loading' ? 'Loading…' : ''}
+            </span>
+            {quality && status !== 'loading' && (
+              <span
+                className="hidden max-w-1/2 shrink-0 items-center gap-0.75 type-[500_11px/14px] tabular-nums @min-[120px]/lcd-details:inline-flex"
+                title={describeStream(nowPlaying) ?? undefined}
+              >
+                {stream?.lossless && (
+                  <span className="h-[7px] w-[13px] shrink-0 bg-current mask-contain mask-center mask-no-repeat" style={{ maskImage: `url("${losslessIcon}")` }} aria-hidden="true" />
+                )}
+                <span className="truncate">{quality}</span>
+              </span>
+            )}
+          </div>
         )}
       </div>
       <Progress />

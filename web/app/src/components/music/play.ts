@@ -7,6 +7,7 @@ export function toTrack(item: Track | MusicItem, fallbackArtwork?: string | null
   if ('videoId' in item) return item.thumbnail || !fallbackArtwork ? item : { ...item, thumbnail: fallbackArtwork };
   return {
     videoId: item.id,
+    ...(item.kind === 'video' && { isVideo: true }),
     title: item.title,
     artists: item.artists,
     album: item.album,

@@ -2,10 +2,14 @@ import { SabrStreamingAdapter } from 'googlevideo/sabr-streaming-adapter';
 import { buildSabrFormat } from 'googlevideo/utils';
 import shaka from 'shaka-player/dist/shaka-player.compiled';
 import { Constants, Utils, YT, type Innertube } from 'youtubei.js/web';
+import type { Track } from '@/data/music/types';
+import { alternativeStreams, flacStreamInfo, type SourceStream } from '../audioSources';
+import { useAudioSources, type AudioQuality } from '../sourceSettings';
 import { timed, trackLog } from '../trackLog';
 import { botguard } from './botguard';
 import { ytAuthSnapshot } from '@/extension/useYtAuth';
 import { getInnertube, getSignedInnertube } from './innertube';
+import { bandwidthOf, selectYouTubeVariant } from './quality';
 import {
   CLIENT_ATTEMPTS,
   usesWebPo,
@@ -25,7 +29,7 @@ export interface LoadedTrack {
   durationSec: number;
   /** Largest first. */
   thumbnails: { url: string; width: number; height: number }[];
-  client: PlayerClientName;
+  client: PlayerClientName | null;
   /** The audio format actually selected, e.g. "251 opus 140kbps". */
   format: string;
   /** The same, field by field, for stats for nerds. */
@@ -41,8 +45,10 @@ export interface StreamStats {
   bitrateKbps: number | null;
   sampleRateHz: number | null;
   channels: number | null;
-  /** "direct" (googlevideo URLs, by range) or "SABR". */
-  mode: 'direct' | 'SABR';
+  mode: 'direct' | 'SABR' | 'external';
+  source?: string;
+  bitDepth?: number;
+  lossless?: boolean;
 }
 
 /** A music video's picture: a video-only DASH manifest over the same response's direct URLs. */
@@ -88,8 +94,10 @@ export class YouTubeEngine {
   private adapter: SabrStreamingAdapter | null = null;
   private yt: Innertube | null = null;
   private generation = 0;
+  private sourceRequest: AbortController | null = null;
   private loading = false;
   private current: { videoId: string; signed: boolean; tried: Set<PlayerClientName> } | null = null;
+  private alternative: string | null = null;
   /** The response the playing track streams from, when it has direct URLs; the video picture comes from it too. */
   private direct: ResolvedPlayer | null = null;
   private preferredCodecs: string[];
@@ -163,20 +171,46 @@ export class YouTubeEngine {
    */
   async load(
     videoId: string,
-    { startSec = 0, autoplay = true, recovery }: {
+    { startSec = 0, autoplay = true, recovery, sourceTrack }: {
       startSec?: number;
       autoplay?: boolean;
       recovery?: { signed: boolean; tried: Set<PlayerClientName> };
+      sourceTrack?: Track;
     } = {},
   ): Promise<LoadedTrack> {
     const generation = ++this.generation;
+    this.sourceRequest?.abort();
+    const request = new AbortController();
+    this.sourceRequest = request;
     this.loading = true;
     this.current = null;
+    this.alternative = null;
+    this.direct = null;
     this.audio.pause();
+    const preferences = useAudioSources.getState();
     const started = performance.now();
     trackLog.i(`loading at ${startSec.toFixed(1)}s`, videoId);
     try {
       const player = await this.ensurePlayer();
+      this.checkCurrent(generation);
+      if (sourceTrack) {
+        const lookupSignal = AbortSignal.any([request.signal, AbortSignal.timeout(FIRST_AUDIO_TIMEOUT_MS)]);
+        for await (const source of alternativeStreams(sourceTrack, preferences, lookupSignal)) {
+          this.checkCurrent(generation);
+          try {
+            const track = await this.startAlternative(player, source, sourceTrack, startSec, autoplay, generation, request.signal);
+            this.checkCurrent(generation);
+            this.alternative = sourceTrack.videoId;
+            return track;
+          } catch {
+            this.checkCurrent(generation);
+            await this.unload(player, generation);
+            trackLog.w(`${source.source} audio could not be played; trying the next source`, videoId);
+          }
+        }
+      }
+      this.checkCurrent(generation);
+      player.configure({ preferredAudioCodecs: this.preferredCodecs });
       this.yt ??= await timed('InnerTube session', videoId, getInnertube);
       this.checkCurrent(generation);
       void botguard.init().catch((error: unknown) => trackLog.w(`BotGuard init failed: ${String(error)}`, videoId));
@@ -205,7 +239,7 @@ export class YouTubeEngine {
         }
         this.checkCurrent(generation);
         try {
-          const track = await this.startStream(player, resolved, startSec, autoplay, generation);
+          const track = await this.startStream(player, resolved, startSec, autoplay, generation, preferences.quality);
           this.checkCurrent(generation);
           this.current = { videoId, signed, tried };
           trackLog.i(
@@ -235,19 +269,95 @@ export class YouTubeEngine {
     if (generation !== this.generation) throw new SupersededError('Replaced by a newer load');
   }
 
+  private async startAlternative(
+    player: shaka.Player,
+    source: SourceStream,
+    track: Track,
+    startSec: number,
+    autoplay: boolean,
+    generation: number,
+    signal: AbortSignal,
+  ): Promise<LoadedTrack> {
+    await this.unload(player, generation);
+    const usesManifest = source.mimeType === 'application/dash+xml' || source.mimeType === 'application/x-mpegurl';
+    player.configure({ preferredAudioCodecs: usesManifest ? ['flac', 'fLaC', 'alac', ...this.preferredCodecs] : [] });
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(FIRST_AUDIO_TIMEOUT_MS)]);
+    const unload = () => {
+      if (generation === this.generation) void player.unload().catch(() => {});
+    };
+    deadline.addEventListener('abort', unload, { once: true });
+    try {
+      deadline.throwIfAborted();
+      await player.load(source.url, startSec, source.mimeType);
+      this.checkCurrent(generation);
+      await this.firstAudio(generation, deadline);
+      const durationSec = this.audio.duration;
+      if (!Number.isFinite(durationSec) || Math.abs(durationSec - source.durationSec) > 3) {
+        throw new Error('The stream duration does not match the song.');
+      }
+
+      const variant = player.getVariantTracks().find((candidate) => candidate.active);
+      const actual = variant ? variantStats(variant) : null;
+      const flac = usesManifest ? null : await flacStreamInfo(source.url, deadline);
+      deadline.throwIfAborted();
+      this.checkCurrent(generation);
+      const codec = flac?.codec ?? actual?.codec ?? null;
+      const stream: StreamStats = {
+        source: source.source,
+        mode: 'external',
+        codec,
+        itag: null,
+        bitrateKbps: actual?.bitrateKbps ?? null,
+        sampleRateHz: flac?.sampleRateHz ?? actual?.sampleRateHz ?? null,
+        channels: flac?.channels ?? actual?.channels ?? null,
+        bitDepth: flac?.bitDepth,
+        lossless: !!flac || (usesManifest && /^(FLAC|ALAC|PCM)$/.test(codec ?? '')),
+      };
+      if (autoplay) await this.playAudio(track.videoId);
+      deadline.throwIfAborted();
+      this.checkCurrent(generation);
+      return {
+        videoId: track.videoId,
+        title: track.title,
+        author: track.artists.map((artist) => artist.name).join(', '),
+        durationSec,
+        thumbnails: [],
+        client: null,
+        format: [codec, stream.bitrateKbps && `${stream.bitrateKbps}kbps`].filter(Boolean).join(' ') || 'Audio',
+        stream,
+        loudnessDb: null,
+      };
+    } finally {
+      deadline.removeEventListener('abort', unload);
+    }
+  }
+
+  private async unload(player: shaka.Player, generation: number): Promise<void> {
+    await player.unload();
+    this.checkCurrent(generation);
+    this.adapter?.dispose();
+    this.adapter = null;
+    this.direct = null;
+  }
+
+  private async playAudio(videoId: string): Promise<void> {
+    await this.audio.play().catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === 'NotAllowedError') {
+        trackLog.w('autoplay was blocked by the browser; waiting for a tap', videoId);
+      } else throw error;
+    });
+  }
+
   private async startStream(
     player: shaka.Player,
     resolved: ResolvedPlayer,
     startSec: number,
     autoplay: boolean,
     generation: number,
+    quality: AudioQuality,
   ): Promise<LoadedTrack> {
     const { videoId, client, info } = resolved;
-    await player.unload();
-    this.checkCurrent(generation);
-    this.adapter?.dispose();
-    this.adapter = null;
-    this.direct = null;
+    await this.unload(player, generation);
 
     const direct = hasDirectAudio(info);
     const manifest = direct ? await this.directManifest(resolved) : await this.sabrManifest(player, resolved, generation);
@@ -258,19 +368,11 @@ export class YouTubeEngine {
       player.load(`data:application/dash+xml;base64,${btoa(manifest)}`, startSec, 'application/dash+xml'),
     );
     this.checkCurrent(generation);
-    const selected = this.selectAudio(player);
+    const selected = this.selectAudio(player, quality);
     const format = `${selected.label} ${mode}`;
     if (direct) this.direct = resolved;
 
-    if (autoplay) {
-      await this.audio.play().catch((error: unknown) => {
-        // Autoplay without a gesture is refused; the track is loaded and the
-        // play button will start it.
-        if (error instanceof DOMException && error.name === 'NotAllowedError') {
-          trackLog.w('autoplay was blocked by the browser; waiting for a tap', videoId);
-        } else throw error;
-      });
-    }
+    if (autoplay) await this.playAudio(videoId);
     await this.firstAudio(generation);
 
     const basic = info.basic_info;
@@ -284,7 +386,7 @@ export class YouTubeEngine {
         .sort((a, b) => b.width - a.width),
       client,
       format,
-      stream: { ...selected.stats, mode },
+      stream: { ...selected.stats, mode, source: 'YouTube Music' },
       loudnessDb: info.player_config?.audio_config?.loudness_db ?? null,
     };
   }
@@ -411,48 +513,46 @@ export class YouTubeEngine {
     });
   }
 
-  /** Picks Opus 251 (else AAC 140): the preferred codec's highest bitrate, avoiding DRC renditions. */
-  private selectAudio(player: shaka.Player): { label: string; stats: Omit<StreamStats, 'mode'> } {
-    const tracks = player.getVariantTracks().filter((t) => !/drc/i.test(t.originalAudioId ?? ''));
-    const statsOf = (t: shaka.extern.Track) => ({
-      codec: codecName(t.audioCodec),
-      itag: (t.originalAudioId ?? '').split('-')[0] || null,
-      bitrateKbps: Math.round((t.audioBandwidth ?? t.bandwidth) / 1000) || null,
-      sampleRateHz: t.audioSamplingRate,
-      channels: t.channelsCount,
-    });
-    for (const codec of this.preferredCodecs) {
-      const best = tracks
-        .filter((t) => t.audioCodec?.startsWith(codec))
-        .sort((a, b) => (b.audioBandwidth ?? b.bandwidth) - (a.audioBandwidth ?? a.bandwidth))[0];
-      if (best) {
-        if (!best.active) player.selectVariantTrack(best, true);
-        const itag = (best.originalAudioId ?? '').split('-')[0];
-        return { label: `${itag} ${codec} ${Math.round((best.audioBandwidth ?? best.bandwidth) / 1000)}kbps`, stats: statsOf(best) };
-      }
-    }
-    const active = player.getVariantTracks().find((t) => t.active);
-    return active
-      ? { label: `${active.originalAudioId} ${active.audioCodec}`, stats: statsOf(active) }
-      : { label: 'unknown', stats: { codec: null, itag: null, bitrateKbps: null, sampleRateHz: null, channels: null } };
+  private selectAudio(player: shaka.Player, quality: AudioQuality): { label: string; stats: Omit<StreamStats, 'mode'> } {
+    const track = selectYouTubeVariant(player.getVariantTracks(), this.preferredCodecs, quality);
+    if (!track) return { label: 'unknown', stats: { codec: null, itag: null, bitrateKbps: null, sampleRateHz: null, channels: null } };
+    if (!track.active) player.selectVariantTrack(track, true);
+    const stats = variantStats(track);
+    return { label: `${stats.itag ?? ''} ${stats.codec ?? ''} ${stats.bitrateKbps ?? '?'}kbps`.trim(), stats };
   }
 
   /** Resolves once the element has data to play, or rejects after the timeout. */
-  private firstAudio(generation: number): Promise<void> {
+  private firstAudio(generation: number, signal?: AbortSignal): Promise<void> {
     const audio = this.audio;
     if (audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) return Promise.resolve();
     return new Promise((resolve, reject) => {
-      const done = () => {
+      const cleanup = () => {
         clearTimeout(timer);
         audio.removeEventListener('canplay', done);
+        audio.removeEventListener('error', failed);
+        signal?.removeEventListener('abort', aborted);
+      };
+      const done = () => {
+        cleanup();
         if (generation !== this.generation) reject(new SupersededError('Replaced by a newer load'));
         else resolve();
       };
+      const failed = () => {
+        cleanup();
+        reject(new Error('The browser could not decode the audio stream.'));
+      };
+      const aborted = () => {
+        cleanup();
+        reject(signal?.reason);
+      };
       const timer = setTimeout(() => {
-        audio.removeEventListener('canplay', done);
+        cleanup();
         reject(new Error(`no audio within ${FIRST_AUDIO_TIMEOUT_MS / 1000}s`));
       }, FIRST_AUDIO_TIMEOUT_MS);
+      if (signal?.aborted) { aborted(); return; }
       audio.addEventListener('canplay', done);
+      audio.addEventListener('error', failed);
+      signal?.addEventListener('abort', aborted, { once: true });
     });
   }
 
@@ -464,30 +564,35 @@ export class YouTubeEngine {
    */
   private onShakaError(error: shaka.util.Error) {
     const current = this.current;
+    const alternative = this.alternative;
     const line = `Shaka error ${error.code} (severity ${error.severity}): ${describe(error)}`;
-    if (!isRefusal(error)) {
+    if (!alternative && !isRefusal(error)) {
       trackLog.d(line, current?.videoId ?? null);
       return;
     }
-    trackLog.w(line, current?.videoId ?? null);
-    if (this.loading || !current || error.severity !== shaka.util.Error.Severity.CRITICAL) return;
+    const videoId = alternative ?? current?.videoId;
+    trackLog.w(line, videoId ?? null);
+    if (this.loading || !videoId || error.severity !== shaka.util.Error.Severity.CRITICAL) return;
     // Recover once per track and client; later errors from the same stream are echoes.
-    this.current = null;
     const resumeAt = this.audio.currentTime;
     const wasPlaying = !this.audio.paused;
-    this.load(current.videoId, { startSec: resumeAt, autoplay: wasPlaying, recovery: current })
-      .then((track) => this.onRecovered(track))
+    const generation = this.generation + 1;
+    this.load(videoId, { startSec: resumeAt, autoplay: wasPlaying, recovery: current ?? undefined })
+      .then((track) => { if (generation === this.generation) this.onRecovered(track); })
       .catch((failure: unknown) => {
-        if (failure instanceof SupersededError) return;
-        void this.stop();
-        this.onFatal(current.videoId, describe(failure), failure instanceof UnplayableError);
+        if (generation !== this.generation || failure instanceof SupersededError) return;
+        void this.stop().catch(() => {});
+        this.onFatal(videoId, describe(failure), failure instanceof UnplayableError);
       });
   }
 
   async stop(): Promise<void> {
     this.generation++;
+    this.sourceRequest?.abort();
+    this.sourceRequest = null;
     this.loading = false;
     this.current = null;
+    this.alternative = null;
     this.direct = null;
     this.adapter?.dispose();
     this.adapter = null;
@@ -495,9 +600,23 @@ export class YouTubeEngine {
   }
 }
 
+function variantStats(track: shaka.extern.Track): Omit<StreamStats, 'mode'> {
+  return {
+    codec: codecName(track.audioCodec),
+    itag: (track.originalAudioId ?? '').split('-')[0] || null,
+    bitrateKbps: Math.round(bandwidthOf(track) / 1000) || null,
+    sampleRateHz: track.audioSamplingRate ?? null,
+    channels: track.channelsCount ?? null,
+  };
+}
+
 /** The codec under its usual name rather than its RFC 6381 string (the phone's codecLabel). */
 function codecName(codec: string | null): string | null {
   if (!codec) return null;
+  codec = codec.toLowerCase();
+  if (codec.startsWith('flac')) return 'FLAC';
+  if (codec.startsWith('alac')) return 'ALAC';
+  if (codec.startsWith('pcm')) return 'PCM';
   if (codec.startsWith('opus')) return 'Opus';
   if (codec.startsWith('mp4a')) return 'AAC';
   if (codec.startsWith('ec-3')) return 'E-AC-3';

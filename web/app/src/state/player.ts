@@ -21,6 +21,7 @@ import {
   type QueueSource,
 } from '@/playback/queue/timeline';
 import { trackLog } from '@/playback/trackLog';
+import { enabledAddons, useAudioSources } from '@/playback/sourceSettings';
 import type { LoadedTrack, StreamStats, YouTubeEngine } from '@/playback/youtube/engine';
 import type { AutomixGraph, AutoDJSnapshot } from '@/playback/automix';
 
@@ -34,7 +35,7 @@ export interface NowPlaying {
   /** "251 opus 140kbps via VISIONOS", once known; for the debug panel. */
   streamInfo: string | null;
   /** The audio stream field by field, once known; for stats for nerds. */
-  stream: (StreamStats & { client: string }) | null;
+  stream: (StreamStats & { client: string | null }) | null;
 }
 
 export type PlayerStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'buffering' | 'error';
@@ -353,17 +354,24 @@ function automixHandoff() {
 
 /** Starts or stops the mix loop to match the setting; the first start builds the graph. */
 function syncAutomix() {
-  if (!usePlayer.getState().automix) {
+  if (!usePlayer.getState().automix || !automixSourceAllowed()) {
     graph?.dj.stop();
     return;
   }
   void ensureAutomix().then((g) => {
     const { automix, automixBars } = usePlayer.getState();
-    if (!g || !automix) return;
+    if (!g || !automix || !automixSourceAllowed()) return;
     void g.ctx.resume();
     g.dj.transitionBars = automixBars;
     g.dj.start();
   });
+}
+
+function automixSourceAllowed(): boolean {
+  // The loop mixer analyzes and plays buffers fetched from YouTube at its usual quality.
+  const settings = useAudioSources.getState();
+  return settings.quality !== 'low' && !enabledAddons(settings).length &&
+    usePlayer.getState().nowPlaying?.stream?.mode !== 'external';
 }
 
 function extensionReady(): boolean {
@@ -643,6 +651,11 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   },
 }));
 
+useAudioSources.subscribe(() => {
+  if (fade?.pending || graph?.dj.mixing || mixLoaded) cancelCrossfade();
+  syncAutomix();
+});
+
 // For browser-driven tests, next to __bcAudio.
 if (import.meta.env.DEV) {
   Object.assign(window, {
@@ -697,7 +710,10 @@ async function startAt(at: number, { startSec = 0, auto = false, autoplay = true
     all[1 - active]!.engine.stop().catch(() => {});
     deck.gain = 1;
     applyVolumes();
-    const track = await deck.engine.load(entry.track.videoId, { startSec, autoplay });
+    const track = await deck.engine.load(entry.track.videoId, {
+      startSec, autoplay,
+      sourceTrack: partyHooks?.inParty() ? undefined : entry.track,
+    });
     if (token !== loadToken) return;
     applyTrack(track, entry.track);
     if (!autoplay) usePlayer.setState({ status: 'paused' });
@@ -920,7 +936,7 @@ function maybeCrossfade() {
   trackLog.i(`crossfading into the next track over ${Math.round(remaining)}s`, entry.track.videoId);
 
   back.engine
-    .load(entry.track.videoId, { autoplay: true })
+    .load(entry.track.videoId, { autoplay: true, sourceTrack: entry.track })
     .then((track) => {
       if (!fade || fade.token !== token || !decks) return;
       fade.pending = false;
@@ -931,6 +947,7 @@ function maybeCrossfade() {
       usePlayer.setState((s) => ({ queue: plan.queue, index: plan.index, deck: s.deck + 1, status: 'playing' }));
       applyTrack(track, entry.track);
       afterTrackStarted();
+      syncAutomix();
 
       const length = Math.max(0.5, Math.min(from.audio.duration - from.audio.currentTime, usePlayer.getState().crossfadeSec)) * 1000;
       const started = performance.now();
@@ -973,7 +990,7 @@ function applyTrack(track: LoadedTrack, from?: Track) {
     artist: (from && artistNames(from)) || track.author.replace(/ - Topic$/, ''),
     artworkUrl: from?.thumbnail ?? track.thumbnails[0]?.url ?? null,
     durationSec: track.durationSec || from?.durationSec || 0,
-    streamInfo: `${track.format} via ${track.client}`,
+    streamInfo: `${track.format} via ${track.client ?? track.stream.source ?? 'audio source'}`,
     stream: { ...track.stream, client: track.client },
   };
   usePlayer.setState({ nowPlaying, error: null });

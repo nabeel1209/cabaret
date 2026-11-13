@@ -356,6 +356,7 @@ function panelCandidate(raw: Raw, wantVideo = false): Candidate | null {
   return {
     track: {
       videoId: item.video_id,
+      ...(isMusicVideo(item) && { isVideo: true }),
       title: item.title?.toString() ?? '',
       artists: (item.artists ?? []).map((a) => ({ name: a.name, id: a.channel_id ?? null })),
       album: item.album ? { name: item.album.name, id: item.album.id ?? null } : null,

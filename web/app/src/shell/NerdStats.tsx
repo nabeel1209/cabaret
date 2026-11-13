@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useState } from 'react';
 import { useParty } from '@/party/listenTogether';
+import { enabledAddons, useAudioSources } from '@/playback/sourceSettings';
 import type { AutoDJSnapshot } from '@/playback/automix';
 import type { analyzer as Analyzer } from '@/playback/automix/analysis/analyzer';
 import type { NowPlaying } from '@/state/player';
@@ -25,16 +26,19 @@ export function NerdStats() {
 }
 
 /** "Opus · 48 kHz · 141 kbps · Stereo · itag 251 · VISIONOS direct", as much as is known. */
-function describeStream(np: NowPlaying): string | null {
+export function describeStream(np: NowPlaying): string | null {
   const s = np.stream;
   if (!s) return null;
   const parts = [
+    s.source,
+    s.lossless ? 'Lossless' : null,
     s.codec,
+    s.bitDepth ? `${s.bitDepth}-bit` : null,
     s.sampleRateHz ? `${+(s.sampleRateHz / 1000).toFixed(1)} kHz` : null,
     s.bitrateKbps ? `${s.bitrateKbps} kbps` : null,
     s.channels ? ({ 1: 'Mono', 2: 'Stereo' } as Record<number, string>)[s.channels] ?? `${s.channels} channels` : null,
     s.itag ? `itag ${s.itag}` : null,
-    `${s.client} ${s.mode}`,
+    s.client ? `${s.client} ${s.mode}` : null,
   ];
   return parts.filter(Boolean).join(' · ');
 }
@@ -45,9 +49,14 @@ function AutomixLine({ videoId }: { videoId: string }) {
   const nextInQueue = usePlayer((s) => s.queue[s.index + 1]?.track.videoId ?? null);
   const inParty = useParty((s) => !!s.code);
   const analyzer = useAnalyzer();
+  const sourceSettings = useAudioSources();
+  const external = usePlayer((s) => s.nowPlaying?.stream?.mode === 'external');
 
   let text: string;
   if (inParty) text = 'Automix: stopped in Listen Together';
+  else if (external || sourceSettings.quality === 'low' || enabledAddons(sourceSettings).length) {
+    text = 'Automix: paused for your audio source settings';
+  }
   else if (state?.state === 'scheduled' && state.plan) text = describeBlend(state);
   else if (state?.loop) text = `Automix · loop mix ready · ${describeLoop(state)}`;
   else {

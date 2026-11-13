@@ -57,6 +57,8 @@ export interface Shelf {
 /** A song in a track list (album, playlist, artist top songs). */
 export interface Track {
   videoId: string;
+  /** Music videos keep their own audio so the picture and sound stay in sync. */
+  isVideo?: boolean;
   title: string;
   artists: ArtistRef[];
   album: AlbumRef | null;
