@@ -9,7 +9,7 @@ import { TrackList } from '@/components/music/TrackList';
 import { createPlaylist, type PlaylistPrivacy } from '@/data/music/api';
 import { useSignedIn } from '@/data/music/queries';
 import {
-  parseSpotifyPlaylistLink, previewSpotifyImport, readSpotifyImports, saveSpotifyImport,
+  hasSpotifyImportServer, parseSpotifyPlaylistLink, previewSpotifyImport, readSpotifyImports, saveSpotifyImport,
   type ImportedPlaylist, type ImportPreview,
 } from '@/data/spotify/importPlaylist';
 import { useExtension } from '@/extension/useExtension';
@@ -56,7 +56,9 @@ export default function SpotifyImportPage() {
   const savingRef = useRef(false);
   const selectedId = params.get('saved');
   const selected = playlists.find((playlist) => playlist.id === selectedId);
-  const capable = extension.state === 'present' && extension.extension.info.capabilities.includes('spotify.import');
+  const capabilities = extension.state === 'present' ? extension.extension.info.capabilities : [];
+  const publicImport = capabilities.includes('spotify.import');
+  const capable = extension.state === 'present' && (publicImport || spotifySignedIn || hasSpotifyImportServer());
 
   useEffect(() => () => {
     request.current?.abort();
@@ -77,7 +79,7 @@ export default function SpotifyImportPage() {
     setError('');
     setStatus('Reading Spotify playlist…');
     try {
-      const result = await previewSpotifyImport(id, spotifySignedIn, controller.signal, (done, total) => {
+      const result = await previewSpotifyImport(id, { publicImport, spotifySignedIn }, controller.signal, (done, total) => {
         setStatus(`Matching songs ${done} of ${total}…`);
       });
       if (!controller.signal.aborted) setPreview(result);
@@ -148,7 +150,11 @@ export default function SpotifyImportPage() {
                   onChange={(event) => { setLink(event.target.value); setError(''); setPreview(null); }}
                 />
                 {extension.state === 'present' && !capable && (
-                  <p className="type-body text-secondary"><Link className="text-key hover:underline" to="/extension">Update the BitChord extension</Link> to import a public playlist.</p>
+                  <p className="type-body text-secondary">
+                    {capabilities.includes('spotify')
+                      ? <><Link className="text-key hover:underline" to="/spotify">Connect Spotify</Link> to import a playlist with this extension.</>
+                      : 'Public playlist import is unavailable on this server.'}
+                  </p>
                 )}
                 <button className={action} disabled={!capable || !link.trim() || working || saving}>Find Songs</button>
               </form>
