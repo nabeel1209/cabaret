@@ -132,6 +132,7 @@ func TestWebSocketFlow(t *testing.T) {
 		"userId":      "u1",
 		"deviceId":    "d1",
 		"displayName": "Host",
+		"avatarUrl":   "https://example.com/host.png",
 	}
 	b, _ := json.Marshal(createBody)
 	res, _ := http.Post(ts.URL+"/api/parties", "application/json", bytes.NewReader(b))
@@ -199,9 +200,11 @@ func TestWebSocketFlow(t *testing.T) {
 		"type":   protocol.FrameControl,
 		"action": protocol.ActionQueueAdd,
 		"track": map[string]interface{}{
-			"videoId": "abc_song",
-			"title":   "Test Song",
-			"artist":  "Artist",
+			"videoId":      "abc_song",
+			"title":        "Test Song",
+			"artist":       "Artist",
+			"queueEntryId": 999,
+			"addedBy":      map[string]interface{}{"displayName": "Someone else"},
 		},
 	}
 	if err := ws.WriteJSON(addControl); err != nil {
@@ -221,7 +224,17 @@ func TestWebSocketFlow(t *testing.T) {
 			qData, _ := f["queue"].(map[string]interface{})
 			items, _ := qData["items"].([]interface{})
 			if len(items) != 1 {
-				t.Errorf("Expected 1 item in queue, got %d", len(items))
+				t.Fatalf("Expected 1 item in queue, got %d", len(items))
+			}
+			item := items[0].(map[string]interface{})
+			addedBy, _ := item["addedBy"].(map[string]interface{})
+			you := welcome["you"].(map[string]interface{})
+			if addedBy["memberId"] != you["memberId"] || addedBy["displayName"] != "Host" ||
+				addedBy["avatarUrl"] != you["avatarUrl"] || addedBy["avatarUrl"] == nil {
+				t.Fatalf("Expected contributor from the authenticated member: %v", item)
+			}
+			if id, ok := item["queueEntryId"].(float64); !ok || id <= 0 || id == 999 {
+				t.Fatalf("Expected a server-assigned queue entry ID: %v", item)
 			}
 			break
 		}

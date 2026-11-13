@@ -1113,6 +1113,11 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 		for _, item := range itemsRaw {
 			if m, ok := item.(map[string]interface{}); ok {
 				if tr := party.TrackFromWire(m); tr != nil {
+					// A replacement can reference an existing row. Attribution
+					// always comes from the server's queue or the authenticated member.
+					if id, ok := m["queueEntryId"].(float64); ok && id > 0 && id == float64(int(id)) {
+						tr.QueueEntryId = int(id)
+					}
 					tracks = append(tracks, tr)
 					continue
 				}
@@ -1134,10 +1139,10 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 				position = *posPtr
 			}
 			playing, specified := frame["isPlaying"].(bool)
-			p.Playback.StartQueue(&member.MemberId, tracks, qIdx, position, !specified || playing, &member.DisplayName)
+			p.Playback.StartQueue(member, tracks, qIdx, position, !specified || playing)
 			return true, "", ""
 		}
-		p.Playback.SetQueue(&member.MemberId, tracks, qIdx)
+		p.Playback.SetQueue(member, tracks, qIdx)
 		return true, "", ""
 
 	case protocol.ActionQueueAdd:
@@ -1156,7 +1161,7 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 			}
 		}
 		playNext, _ := frame["playNext"].(bool)
-		ok, reason := p.Playback.AddUpcoming(&member.MemberId, tracksToAdd, playNext)
+		ok, reason := p.Playback.AddUpcoming(member, tracksToAdd, playNext)
 		if !ok {
 			if reason == "queue_full" {
 				return false, "queue_full", fmt.Sprintf("Queue is full (maximum %d upcoming songs).", config.MaxUpcomingQueue)

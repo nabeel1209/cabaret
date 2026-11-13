@@ -32,6 +32,8 @@ data class PartyTrack(
     val durationMs: Long? = null,
     /** Preserves the queue's shared manual/AutoPlay section boundary. */
     val fromAutoplay: Boolean = false,
+    /** Server-assigned ID echoed when retaining an existing row in a replacement queue. */
+    val queueEntryId: Long? = null,
 )
 
 /** One signed-in device in the party, as every other device sees it. */

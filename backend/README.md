@@ -195,6 +195,12 @@ identify and to *show* a song, and nothing more. Stream URLs, sources, quality
 and download state stay each device's own business, so two people in a party can
 be on different sources at different bitrates and still be in the same place.
 
+Queue items also carry a server-assigned `queueEntryId` and, for manual additions,
+`addedBy: {memberId, displayName, avatarUrl?}`. Each copy of a repeated song has
+its own ID. Clients can echo `queueEntryId` in `setQueue` to retain an existing
+entry and its attribution. The server assigns attribution from the authenticated
+member and keeps it with the entry after the member leaves.
+
 Playback state also carries `startedBy` and `startedByName`, identifying the
 member who selected the current track. They change only with the track;
 `updatedBy` continues to identify the most recent play, pause, seek, or track
