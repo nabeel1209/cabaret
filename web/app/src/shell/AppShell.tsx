@@ -4,7 +4,7 @@ import { startPartySync } from '@/party/partySync';
 import { useDiscordPresence } from '@/playback/discordPresence';
 import { startHistoryReporting } from '@/playback/historyReporting';
 import { startLivePresence } from '@/playback/livePresence';
-import { Outlet } from 'react-router';
+import { Outlet, useLocation } from 'react-router';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { config } from '@/config';
 import { useExtension } from '@/extension/useExtension';
@@ -39,6 +39,7 @@ export function AppShell() {
   // Counts this tab in the "listening now" figure beside the phone and PC apps.
   useEffect(() => startLivePresence(), []);
   const extension = useExtension();
+  const { pathname } = useLocation();
   const bannerDismissed = useUi((s) => s.installBannerDismissed);
   const dismissBanner = useUi((s) => s.dismissInstallBanner);
   const fullScreen = useUi((s) => s.fullScreen);
@@ -58,7 +59,7 @@ export function AppShell() {
         }
       />
     );
-  } else if (extension.state === 'missing' && !bannerDismissed) {
+  } else if (pathname !== '/home' && extension.state === 'missing' && !bannerDismissed) {
     banner = (
       <Banner
         title="Play YouTube Music with the BitChord extension."
@@ -79,7 +80,7 @@ export function AppShell() {
       <div
         id="app-surface"
         data-sidebar-collapsed={sidebarCollapsed || undefined}
-        className="relative min-h-0 overflow-hidden bg-[color:var(--page-tint,var(--pageBG))] transition-colors duration-(--duration-panel) ease-in sm:data-[sidebar-collapsed]:[--web-navigation-width:72px]"
+        className="app-surface relative min-h-0 overflow-hidden bg-[color:var(--page-tint,var(--pageBG))] transition-colors duration-(--duration-panel) ease-in sm:data-[sidebar-collapsed]:[--web-navigation-width:88px]"
       >
         <Sidebar />
         <MobileTopBar />
