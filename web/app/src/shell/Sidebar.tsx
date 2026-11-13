@@ -195,14 +195,21 @@ export function Sidebar() {
           </PrefetchLink>
           <button
             type="button"
-            className="grid size-9 shrink-0 place-items-center rounded-nav text-secondary hover:bg-quinary hover:text-primary focus-visible:bg-quinary focus-visible:text-primary max-sm:hidden"
+            className="group/sidebar-toggle grid size-9 shrink-0 place-items-center rounded-nav text-secondary hover:bg-quinary hover:text-primary focus-visible:bg-quinary focus-visible:text-primary max-sm:hidden"
             aria-label={toggleLabel}
             aria-expanded={!collapsed}
             aria-controls="main-sidebar"
             data-tooltip={toggleLabel}
             onClick={toggleSidebar}
           >
-            {collapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
+            {collapsed ? (
+              <>
+                <span className="flex text-primary group-hover/sidebar-toggle:hidden group-focus-visible/sidebar-toggle:hidden">
+                  <LogoMark size={22} />
+                </span>
+                <PanelLeftOpen size={20} className="hidden group-hover/sidebar-toggle:block group-focus-visible/sidebar-toggle:block" />
+              </>
+            ) : <PanelLeftClose size={20} />}
           </button>
         </div>
         <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pr-3 pl-5 [scrollbar-width:none] sidebar-collapsed:px-2">
