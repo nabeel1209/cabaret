@@ -9,8 +9,19 @@
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" content="#ffffff" />
+    <script>
+      // Apply the saved appearance before the app renders. See state/appearance.ts.
+      (() => {
+        let saved;
+        try { saved = localStorage.getItem('bitchord:theme'); } catch {}
+        const theme = saved === 'light' || saved === 'dark' ? saved : 'system';
+        const dark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.dataset.themePreference = theme;
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        document.querySelector('meta[name="theme-color"]').content = dark ? '#1f1f1f' : '#ffffff';
+      })();
+    </script>
     <title>BitChord</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <!-- DM Sans is the app's typeface (web/docs/apple-music-dom.md, "Font"). -->
