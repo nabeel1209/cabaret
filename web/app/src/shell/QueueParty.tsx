@@ -1,11 +1,12 @@
 import { useMutation } from '@tanstack/react-query';
 import { Settings, Users } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { useSignedIn } from '@/data/music/queries';
 import { useExtension } from '@/extension/useExtension';
 import { cleanCode, CODE_LENGTH, inviteUrl, sanitizeServerUrl } from '@/party/invite';
 import { DEFAULT_SERVER, messageOf, partyServer, previewParty, useParty, usePartySettings } from '@/party/listenTogether';
+import { PartyAvatar } from '@/party/PartyAvatar';
 import { usePartyMembership } from '@/party/useParty';
 import { usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
@@ -124,9 +125,7 @@ function QueuePartyRoom({ code, membership }: { code: string; membership: Member
   const you = useParty((s) => s.you?.memberId);
   const connection = useParty((s) => s.connection);
   const clockSynced = useParty((s) => s.clockSynced);
-  const [showMembers, setShowMembers] = useState(false);
   const [copyStatus, setCopyStatus] = useState<'copied' | 'failed' | null>(null);
-  const memberList = useId();
   const status = connection === 'connecting'
     ? 'Connecting…'
     : connection === 'offline'
@@ -145,22 +144,28 @@ function QueuePartyRoom({ code, membership }: { code: string; membership: Member
   return (
     <>
       <p role="status" className={detail}><span className="font-semibold tracking-wider text-primary">{code}</span> · {status}</p>
+      {members.length > 0 && (
+        <ul aria-label={`Members · ${members.length}/${maxMembers}`} role="list" className="flex flex-wrap gap-0.5">
+          {members.map((member) => {
+            const label = [
+              `${member.displayName || 'Someone'}${member.memberId === you ? ' (you)' : ''}`,
+              member.isHost && 'Host',
+              !member.connected && 'Away',
+            ].filter(Boolean).join(' · ');
+            return (
+              <li key={member.memberId} title={label} className="grid size-8 shrink-0 place-items-center rounded-full border border-secondary/65">
+                <PartyAvatar name={member.displayName} url={member.avatarUrl} size={24} />
+                <span className="sr-only">{label}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
       <div className="flex flex-wrap gap-2">
-        <button className={action} aria-controls={memberList} aria-expanded={showMembers} onClick={() => setShowMembers(!showMembers)}>
-          Members · {members.length}/{maxMembers}
-        </button>
         <button className={action} onClick={() => void copyInvite()}>{copyStatus === 'copied' ? 'Link Copied' : 'Copy Invite Link'}</button>
         <button className={`${action} text-red`} disabled={membership.busy} onClick={() => membership.submit({ type: 'leave' })}>Leave Party</button>
       </div>
       {copyStatus === 'failed' && <p role="alert" className={detail}>Couldn’t copy the link. You can share the party code above.</p>}
-      <ul id={memberList} hidden={!showMembers} className="max-h-24 overflow-y-auto text-primary">
-        {members.map((member) => (
-          <li key={member.memberId} className="flex justify-between gap-2 py-0.5 type-callout">
-            <span className="truncate">{member.displayName || 'Someone'}{member.memberId === you && ' (you)'}</span>
-            <span className="flex-none text-secondary">{member.isHost && 'Host'}{!member.connected && (member.isHost ? ' · Away' : 'Away')}</span>
-          </li>
-        ))}
-      </ul>
     </>
   );
 }
