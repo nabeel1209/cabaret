@@ -1,20 +1,21 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
 import { Select } from '@/components/Select';
 import { DetailHeader } from '@/components/music/DetailHeader';
+import { PlaylistActions } from '@/components/music/PlaylistActions';
 import { playList, shuffleList } from '@/components/music/play';
 import { NeedsExtension } from '@/components/music/States';
 import { TrackList } from '@/components/music/TrackList';
-import { createPlaylist, type PlaylistPrivacy } from '@/data/music/api';
+import type { PlaylistDetailsEdit, PlaylistPrivacy } from '@/data/music/api';
 import { useSignedIn } from '@/data/music/queries';
 import {
-  hasSpotifyImportServer, parseSpotifyPlaylistLink, previewSpotifyImport, readSpotifyImports, saveSpotifyImport,
+  deleteSpotifyImport, hasSpotifyImportServer, parseSpotifyPlaylistLink, previewSpotifyImport, readSpotifyImports, saveSpotifyImport, updateSpotifyImport,
   type ImportedPlaylist, type ImportPreview,
 } from '@/data/spotify/importPlaylist';
+import { useImportToYouTubeMusic } from '@/data/spotify/useImportToYouTubeMusic';
 import { useExtension } from '@/extension/useExtension';
 import { useSpotifySignedIn } from '@/extension/useSpotifyAuth';
-import { queryClient } from '@/lib/queryClient';
 
 const action = 'primary-action';
 const privacyOptions = [
@@ -23,16 +24,22 @@ const privacyOptions = [
   { value: 'PUBLIC', label: 'Public' },
 ] as const;
 
-function SavedPlaylist({ playlist }: { playlist: ImportedPlaylist }) {
+function SavedPlaylist({ playlist, onEdit, onDelete }: {
+  playlist: ImportedPlaylist;
+  onEdit: (edit: PlaylistDetailsEdit) => void;
+  onDelete: () => void;
+}) {
   const source = { id: `spotify-import:${playlist.id}`, title: playlist.title, type: 'playlist' as const };
+  const description = playlist.description || null;
   return (
     <>
       <DetailHeader
         info={{ title: playlist.title, subtitle: 'Saved in this browser', meta: `${playlist.tracks.length} songs`,
-          description: null, thumbnail: playlist.tracks[0]?.thumbnail ?? null, artists: [], explicit: false, library: null }}
+          description, thumbnail: playlist.tracks[0]?.thumbnail ?? null, artists: [], explicit: false, library: null }}
         canPlay={playlist.tracks.length > 0}
         onPlay={() => playList(playlist.tracks, 0, { source })}
         onShuffle={() => shuffleList(playlist.tracks, { source })}
+        extra={<PlaylistActions title={playlist.title} description={description} onEdit={onEdit} onDelete={onDelete} savedInBrowser />}
       />
       <TrackList tracks={playlist.tracks} variant="playlist" source={source} />
     </>
@@ -40,10 +47,10 @@ function SavedPlaylist({ playlist }: { playlist: ImportedPlaylist }) {
 }
 
 export default function SpotifyImportPage() {
-  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const extension = useExtension();
   const ytSignedIn = useSignedIn();
+  const importToYouTubeMusic = useImportToYouTubeMusic();
   const spotifySignedIn = useSpotifySignedIn();
   const [link, setLink] = useState('');
   const [privacy, setPrivacy] = useState<PlaylistPrivacy>('PRIVATE');
@@ -103,9 +110,7 @@ export default function SpotifyImportPage() {
       let fallback = '';
       if (ytSignedIn) {
         try {
-          const id = await createPlaylist(preview.title, preview.tracks.map((track) => track.videoId), 'Imported from Spotify with BitChord', privacy);
-          void queryClient.invalidateQueries({ queryKey: ['music', 'library'] });
-          navigate(`/playlist/${encodeURIComponent(id.startsWith('VL') ? id : `VL${id}`)}`);
+          await importToYouTubeMusic.mutateAsync({ title: preview.title, videoIds: preview.tracks.map((track) => track.videoId), privacy });
           return;
         } catch {
           fallback = 'Could not create the YouTube Music playlist. Saved in this browser instead.';
@@ -201,7 +206,18 @@ export default function SpotifyImportPage() {
           </>
         )}
       </div>
-      {selected && <SavedPlaylist playlist={selected} />}
+      {selected && (
+        <SavedPlaylist
+          key={selected.id}
+          playlist={selected}
+          onEdit={(edit) => setPlaylists(updateSpotifyImport(selected.id, edit))}
+          onDelete={() => {
+            setPlaylists(deleteSpotifyImport(selected.id));
+            setStatus('Playlist deleted.');
+            setParams({}, { replace: true });
+          }}
+        />
+      )}
     </>
   );
 }

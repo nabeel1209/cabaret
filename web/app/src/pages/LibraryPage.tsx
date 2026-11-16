@@ -3,12 +3,13 @@ import { useEffect, useRef } from 'react';
 import { Link, Navigate, useParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
 import { CircleLockup, SquareLockup, VideoLockup } from '@/components/music/Lockups';
+import { LibraryPlaylistCard } from '@/components/music/PlaylistActions';
 import { EmptyState, LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
 import { TrackList } from '@/components/music/TrackList';
-import { isLibrarySection, LIBRARY_SECTIONS } from '@/data/music/library';
+import { isLibrarySection, isSystemPlaylist, LIBRARY_SECTIONS } from '@/data/music/library';
 import { useLibrary, useSignedIn, useYouTubeReady } from '@/data/music/queries';
 import { useYtAuth } from '@/extension/useYtAuth';
-import { PlainSkeleton } from '@/skeletons/PageSkeletons';
+import { LibrarySkeleton } from '@/skeletons/PageSkeletons';
 import { seeAllGrid, seeAllTracks } from './pageStyles';
 
 /** Asks for the next page when [target] scrolls into view. */
@@ -68,11 +69,7 @@ export default function LibraryPage() {
   if (library.isError && !library.data) {
     return <>{playlistHeader}<LoadError error={library.error} onRetry={() => void library.refetch()} /></>;
   }
-  if (!library.data) {
-    return playlistHeader ? (
-      <>{playlistHeader}<p className="mx-(--body-gutter) mt-4 type-body text-secondary" role="status">Loading playlists…</p></>
-    ) : <PlainSkeleton />;
-  }
+  if (!library.data) return <LibrarySkeleton header={header} />;
 
   const grid = library.data.pages.flatMap((page) => page.data.grid);
   const tracks = library.data.pages.flatMap((page) => page.data.tracks);
@@ -82,17 +79,15 @@ export default function LibraryPage() {
       {!grid.length && !tracks.length && <EmptyState title="Nothing here yet" />}
       {grid.length > 0 && (
         <ul className={seeAllGrid} data-wide={grid.every((i) => i.wide) || undefined}>
-          {grid.map((item, i) => (
-            <li key={`${item.id}-${i}`}>
-              {item.kind === 'artist' ? (
-                <CircleLockup item={item} />
-              ) : item.wide ? (
-                <VideoLockup item={item} />
-              ) : (
-                <SquareLockup item={item} />
-              )}
-            </li>
-          ))}
+          {grid.map((item, i) => {
+            const key = `${item.id}-${i}`;
+            const card = item.kind === 'artist' ? <CircleLockup item={item} />
+              : item.wide ? <VideoLockup item={item} /> : <SquareLockup item={item} />;
+            if (section === 'playlists' && item.kind === 'playlist' && !isSystemPlaylist(item.id)) {
+              return <LibraryPlaylistCard key={key} id={item.id} title={item.title}>{card}</LibraryPlaylistCard>;
+            }
+            return <li key={key}>{card}</li>;
+          })}
         </ul>
       )}
       {tracks.length > 0 && (

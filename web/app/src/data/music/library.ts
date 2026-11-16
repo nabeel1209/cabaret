@@ -22,3 +22,9 @@ export function isLibrarySection(value: string): value is LibrarySection {
 
 /** YouTube's "Liked Music" auto-playlist. */
 export const LIKED_MUSIC_PLAYLIST = 'LM';
+
+/** Automatic playlists, mixes, and releases that use playlist browse IDs. */
+export function isSystemPlaylist(id: string): boolean {
+  const playlistId = id.replace(/^VL/, '');
+  return playlistId === LIKED_MUSIC_PLAYLIST || playlistId === 'SE' || /^(RD|OLAK|MPRE)/.test(playlistId);
+}

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getBridge } from '@/extension/bridge';
 import { fetchSpotifyPlaylistInfo, fetchSpotifyTracks, matchToYouTube } from './api';
-import { parseSpotifyPlaylistLink, previewSpotifyImport, readSpotifyImports, saveSpotifyImport } from './importPlaylist';
+import { deleteSpotifyImport, parseSpotifyPlaylistLink, previewSpotifyImport, readSpotifyImports, saveSpotifyImport, updateSpotifyImport } from './importPlaylist';
 import type { Track } from '@/data/music/types';
 
 vi.mock('@/config', () => ({ config: { partyServerUrl: 'https://bit-chord.test' } }));
@@ -41,6 +41,19 @@ it('preserves repeated songs, reports misses and keeps only one local copy per p
   saveSpotifyImport(preview);
   saveSpotifyImport({ ...preview, title: 'Updated' });
   expect(readSpotifyImports()).toEqual([{ id, title: 'Updated', tracks: [track, track] }]);
+});
+
+it('edits and deletes one saved playlist without changing its songs or other playlists', () => {
+  const other = { id: 'other', title: 'Another playlist', tracks: [track] };
+  saveSpotifyImport({ id, title: 'From Spotify', tracks: [track, track] });
+  saveSpotifyImport(other);
+
+  updateSpotifyImport(id, { title: 'New name', description: 'My description' });
+  expect(readSpotifyImports()).toEqual([other, { id, title: 'New name', description: 'My description', tracks: [track, track] }]);
+
+  deleteSpotifyImport(id);
+  expect(readSpotifyImports()).toEqual([other]);
+  expect(() => updateSpotifyImport(id, { title: 'Old name' })).toThrow();
 });
 
 it('uses the older Spotify playlist methods when connected', async () => {

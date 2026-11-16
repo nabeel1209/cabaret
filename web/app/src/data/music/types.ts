@@ -105,6 +105,7 @@ export interface AlbumPage extends HeaderInfo {
 export interface PlaylistPage extends HeaderInfo {
   id: string;
   tracks: Track[];
+  owned: boolean;
 }
 
 export interface ArtistPage {

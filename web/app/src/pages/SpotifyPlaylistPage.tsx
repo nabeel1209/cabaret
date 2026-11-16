@@ -1,18 +1,18 @@
-import { useMutation } from '@tanstack/react-query';
 import { ListPlus } from 'lucide-react';
 import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { DetailHeader, detailButton } from '@/components/music/DetailHeader';
 import { playList, shuffleList } from '@/components/music/play';
 import { EmptyState, LoadError, NeedsExtension } from '@/components/music/States';
 import { TrackList } from '@/components/music/TrackList';
-import { createPlaylist } from '@/data/music/api';
 import { useSignedIn } from '@/data/music/queries';
 import type { HeaderInfo } from '@/data/music/types';
 import { useSpotifyPlaylistInfo, useSpotifyRows } from '@/data/spotify/queries';
+import { useImportToYouTubeMusic } from '@/data/spotify/useImportToYouTubeMusic';
 import { useExtension } from '@/extension/useExtension';
 import { useSpotifySignedIn } from '@/extension/useSpotifyAuth';
 import { PlaylistSkeleton } from '@/skeletons/PageSkeletons';
+import { TrackListSkeleton } from '@/skeletons/DetailSkeleton';
 import { detailFooter } from './pageStyles';
 
 /**
@@ -31,7 +31,7 @@ export default function SpotifyPlaylistPage() {
   if (extension.state === 'missing') return <NeedsExtension what="your Spotify playlists" />;
   if (!signedIn) return <EmptyState title="Sign in to Spotify" detail="Open Spotify in the sidebar to connect your account." />;
   if (rows.status === 'error' && !rows.rows.length) return <LoadError error={rows.error} onRetry={rows.retry} />;
-  if (!info.data || (rows.status === 'loading' && !rows.rows.length)) return <PlaylistSkeleton />;
+  if (!info.data) return <PlaylistSkeleton />;
 
   const playable = rows.rows.filter((t) => !t.unavailable);
   const missing = rows.rows.filter((t) => t.unavailable === 'missing');
@@ -64,7 +64,11 @@ export default function SpotifyPlaylistPage() {
         onShuffle={() => shuffleList(playable, context)}
         extra={<ImportButton title={info.data.name} videoIds={playable.map((t) => t.videoId)} ready={rows.matching === 0} />}
       />
-      <TrackList tracks={rows.rows} variant="playlist" source={context.source} />
+      {rows.status === 'loading' && !rows.rows.length ? (
+        <div aria-busy="true" aria-label="Loading songs"><TrackListSkeleton variant="playlist" /></div>
+      ) : (
+        <TrackList tracks={rows.rows} variant="playlist" source={context.source} />
+      )}
       <footer className={detailFooter}>
         <p>From Spotify. Songs are matched to YouTube Music by title, artist and length.</p>
       </footer>
@@ -75,12 +79,8 @@ export default function SpotifyPlaylistPage() {
 /** Keeps the matched songs as a private YouTube Music playlist; asks once before writing to the account. */
 function ImportButton({ title, videoIds, ready }: { title: string; videoIds: string[]; ready: boolean }) {
   const ytSignedIn = useSignedIn();
-  const navigate = useNavigate();
   const [confirming, setConfirming] = useState(false);
-  const create = useMutation({
-    mutationFn: () => createPlaylist(title, videoIds, 'Imported from Spotify with BitChord'),
-    onSuccess: (playlistId) => navigate(`/playlist/${encodeURIComponent(`VL${playlistId}`)}`),
-  });
+  const create = useImportToYouTubeMusic();
   if (!ytSignedIn) return null;
   const label = !ready
     ? 'Import to YouTube Music (matching…)'
@@ -97,7 +97,7 @@ function ImportButton({ title, videoIds, ready }: { title: string; videoIds: str
       aria-label={label}
       title={label}
       disabled={!ready || !videoIds.length || create.isPending}
-      onClick={() => (confirming ? (setConfirming(false), create.mutate()) : setConfirming(true))}
+      onClick={() => (confirming ? (setConfirming(false), create.mutate({ title, videoIds })) : setConfirming(true))}
       onBlur={() => setConfirming(false)}
     >
       <ListPlus size={18} strokeWidth={2.2} />

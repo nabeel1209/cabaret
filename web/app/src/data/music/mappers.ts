@@ -1,4 +1,5 @@
 import type { YTMusic, YTNodes } from 'youtubei.js/web';
+import { isSystemPlaylist } from './library';
 import type {
   AlbumPage,
   AlbumRef,
@@ -260,11 +261,32 @@ export function mapAlbum(id: string, album: Pick<YTMusic.Album, 'header' | 'cont
 }
 
 export function mapPlaylist(id: string, playlist: { header?: unknown; items: readonly unknown[] }): PlaylistPage {
-  const header = playlist.header as YTNodes.MusicResponsiveHeader | undefined;
+  let header = playlist.header as { type: string } | undefined;
+  const editable = header?.type === 'MusicEditablePlaylistDetailHeader'
+    ? header as YTNodes.MusicEditablePlaylistDetailHeader
+    : undefined;
+  if (editable) header = editable.header;
+  const responsive = header?.type === 'MusicResponsiveHeader' ? header as YTNodes.MusicResponsiveHeader : undefined;
+  const info = headerInfo(responsive);
+  if (header?.type === 'MusicDetailHeader') {
+    const detail = header as YTNodes.MusicDetailHeader;
+    info.title = text(detail.title);
+    info.subtitle = text(detail.subtitle);
+    info.meta = text(detail.second_subtitle);
+    info.description = text(detail.description) || null;
+    info.thumbnail = largest(detail.thumbnails);
+    info.artists = artistsOf(detail.author ? [detail.author] : undefined);
+    info.explicit = explicitOf(detail.badges);
+  }
+  // The editable wrapper identifies ownership. Its edit header contains form labels.
+  const canDelete = responsive?.buttons?.some((button) => button.type === 'Menu' &&
+    (button as YTNodes.Menu).items.some((item) => (item as YTNodes.Button).icon_type === 'DELETE'));
+  const owned = !isSystemPlaylist(id) && (!!editable || !!canDelete);
   return {
     id,
-    ...headerInfo(header?.type === 'MusicResponsiveHeader' ? header : undefined),
-    tracks: playlist.items.map(mapTrack).filter((t): t is Track => !!t),
+    ...info,
+    tracks: mapPlaylistTracks(playlist.items),
+    owned,
   };
 }
 

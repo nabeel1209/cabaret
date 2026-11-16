@@ -13,6 +13,7 @@ import { useYtAuth, ytAuthSnapshot } from '@/extension/useYtAuth';
 import { queryClient } from '@/lib/queryClient';
 import {
   addToPlaylist,
+  deletePlaylist,
   fetchAlbum,
   fetchArtist,
   fetchBrowse,
@@ -28,11 +29,13 @@ import {
   fetchSuggestions,
   setListSaved,
   setTrackLiked,
+  updatePlaylist,
   type LikeStatus,
   type Paged,
+  type PlaylistDetailsEdit,
 } from './api';
 import { isLibrarySection, LIKED_MUSIC_PLAYLIST, type LibrarySection } from './library';
-import type { AlbumPage, BrowseLink, BrowsePage, HeaderInfo, PlaylistPage, Shelf, Track } from './types';
+import type { AlbumPage, BrowseLink, BrowsePage, HeaderInfo, MusicItem, PlaylistPage, Shelf, Track } from './types';
 
 // TanStack Query for every browse request (prompt §1: caching, dedupe,
 // retries). YouTube requests need the extension, so every query waits for it;
@@ -69,7 +72,7 @@ interface PlaylistChunk {
   next: (() => Promise<Paged<Track[]>>) | null;
 }
 type PlaylistPageParam = (() => Promise<Paged<Track[]>>) | null;
-export const playlistQuery = (id: string) =>
+export const playlistQuery = (id: string, fromSpotifyImport = false) =>
   infiniteQueryOptions({
     queryKey: ['music', 'playlist', id],
     queryFn: async ({ pageParam }: { pageParam: PlaylistPageParam }): Promise<PlaylistChunk> => {
@@ -78,6 +81,9 @@ export const playlistQuery = (id: string) =>
         return { header: null, tracks: page.data, next: page.next };
       }
       const { page, more } = await fetchPlaylist(id);
+      if (!page.tracks.length && !more && (fromSpotifyImport || !page.title)) {
+        throw new Error(fromSpotifyImport ? 'The imported songs are still loading.' : 'YouTube Music did not return this playlist.');
+      }
       return { header: page, tracks: page.tracks, next: more };
     },
     initialPageParam: null as PlaylistPageParam,
@@ -122,9 +128,13 @@ export function useHome() {
   const { ready } = useYouTubeReady();
   return useInfiniteQuery({ ...homeQuery(), enabled: ready });
 }
-export function usePlaylist(id: string) {
+export function usePlaylist(id: string, fromSpotifyImport = false) {
   const { ready } = useYouTubeReady();
-  return useInfiniteQuery({ ...playlistQuery(id), enabled: ready });
+  return useInfiniteQuery({
+    ...playlistQuery(id, fromSpotifyImport),
+    enabled: ready,
+    ...(fromSpotifyImport && { retry: 4 }),
+  });
 }
 
 /** Typeahead: debounced, and anonymous like the app's (Innertube.searchTypeahead). */
@@ -267,4 +277,54 @@ export function useAddToPlaylist() {
       void queryClient.invalidateQueries({ queryKey: ['music', 'playlist', `VL${playlistId.replace(/^VL/, '')}`] });
     },
   });
+}
+
+const playlistCache = (id: string) => ({
+  queryKey: ['music', 'playlist'],
+  predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+    typeof queryKey[2] === 'string' && queryKey[2].replace(/^VL/, '') === id.replace(/^VL/, ''),
+});
+
+function refreshPlaylistLists(id: string, title: string | null | undefined) {
+  const sidebarKey = ['music', 'library', 'sidebar-playlists'];
+  const libraryKey = libraryQuery('playlists').queryKey;
+  if (title !== undefined) {
+    const update = (items: MusicItem[]) => items.flatMap((item) => {
+      if (item.kind !== 'playlist' || item.id.replace(/^VL/, '') !== id.replace(/^VL/, '')) return [item];
+      return title === null ? [] : [{ ...item, title }];
+    });
+    queryClient.setQueryData<MusicItem[]>(sidebarKey, (items) => items && update(items));
+    queryClient.setQueryData<InfiniteData<Paged<BrowsePage>>>(libraryKey, (data) => data && {
+      ...data,
+      pages: data.pages.map((page) => ({ ...page, data: { ...page.data, grid: update(page.data.grid) } })),
+    });
+  }
+  void queryClient.invalidateQueries({ queryKey: sidebarKey });
+  void queryClient.invalidateQueries({ queryKey: libraryKey });
+  void queryClient.invalidateQueries({ queryKey: ['music', 'playlist-options'] });
+}
+
+export async function savePlaylistDetails(id: string, edit: PlaylistDetailsEdit) {
+  await updatePlaylist(id, edit);
+  const filter = playlistCache(id);
+  await queryClient.cancelQueries(filter);
+  queryClient.setQueriesData<InfiniteData<PlaylistChunk>>(filter, (data) => data && {
+    ...data,
+    pages: data.pages.map((page) => page.header ? {
+      ...page,
+      header: {
+        ...page.header,
+        title: edit.title ?? page.header.title,
+        description: edit.description === undefined ? page.header.description : edit.description || null,
+      },
+    } : page),
+  });
+  void queryClient.invalidateQueries({ ...filter, refetchType: 'none' });
+  refreshPlaylistLists(id, edit.title);
+}
+
+export async function deleteOwnedPlaylist(id: string) {
+  await deletePlaylist(id);
+  queryClient.removeQueries(playlistCache(id));
+  refreshPlaylistLists(id, null);
 }

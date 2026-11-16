@@ -25,6 +25,7 @@ export function parseSpotifyPlaylistLink(input: string): string | null {
 export interface ImportedPlaylist {
   id: string;
   title: string;
+  description?: string;
   tracks: Track[];
 }
 
@@ -143,8 +144,22 @@ export function readSpotifyImports(): ImportedPlaylist[] {
   }
 }
 
-export function saveSpotifyImport({ id, title, tracks }: ImportedPlaylist): ImportedPlaylist[] {
-  const playlists = [{ id, title, tracks }, ...readSpotifyImports().filter((item) => item.id !== id)];
+export function saveSpotifyImport({ id, title, description, tracks }: ImportedPlaylist): ImportedPlaylist[] {
+  const playlist = { id, title, description, tracks };
+  return writeSpotifyImports([playlist, ...readSpotifyImports().filter((item) => item.id !== id)]);
+}
+
+export function updateSpotifyImport(id: string, edit: Pick<Partial<ImportedPlaylist>, 'title' | 'description'>): ImportedPlaylist[] {
+  const playlists = readSpotifyImports();
+  if (!playlists.some((item) => item.id === id)) throw new Error('This playlist is no longer saved in this browser.');
+  return writeSpotifyImports(playlists.map((item) => item.id === id ? { ...item, ...edit } : item));
+}
+
+export function deleteSpotifyImport(id: string): ImportedPlaylist[] {
+  return writeSpotifyImports(readSpotifyImports().filter((item) => item.id !== id));
+}
+
+function writeSpotifyImports(playlists: ImportedPlaylist[]): ImportedPlaylist[] {
   localStorage.setItem(SAVED_KEY, JSON.stringify(playlists));
   return playlists;
 }
