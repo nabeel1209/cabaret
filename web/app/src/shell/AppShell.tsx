@@ -50,8 +50,8 @@ export function AppShell() {
   if (mobile && pathname !== '/home') {
     banner = (
       <Banner
-        title="BitChord is better in the app."
-        detail="Phone browsers can’t run the BitChord extension. The Android app has everything."
+        title="Listen with the Android app"
+        detail="The BitChord extension isn’t available in mobile browsers."
         action={
           <a className={bannerButtonClass} href={config.androidAppUrl} target="_blank" rel="noreferrer">
             Get the App
@@ -62,8 +62,8 @@ export function AppShell() {
   } else if (pathname !== '/home' && extension.state === 'missing' && !bannerDismissed) {
     banner = (
       <Banner
-        title="Play YouTube Music with the BitChord extension."
-        detail="Playback, YouTube Music sign-in, Spotify and Discord need the extension. Addons and lyrics work without it."
+        title="Play YouTube Music with BitChord"
+        detail="Install the extension for playback, sign-in, Spotify, and Discord."
         action={
           <PrefetchLink className={bannerButtonClass} to="/extension">
             Get the Extension
@@ -80,7 +80,7 @@ export function AppShell() {
       <div
         id="app-surface"
         data-sidebar-collapsed={sidebarCollapsed || undefined}
-        className="app-surface relative min-h-0 overflow-hidden bg-page transition-colors duration-(--duration-panel) ease-in sm:data-[sidebar-collapsed]:[--web-navigation-width:88px]"
+        className="app-surface relative min-h-0 overflow-hidden bg-page transition-colors duration-(--duration-panel) ease-in sm:data-[sidebar-collapsed]:[--web-navigation-width:72px]"
       >
         <Sidebar />
         <MobileTopBar />
@@ -88,10 +88,10 @@ export function AppShell() {
         <main
           id="scrollable-page"
           data-side-panel-open={sidePanelOpen || undefined}
-          className="absolute inset-0 overflow-x-hidden overflow-y-auto pl-(--web-navigation-width) transition-[right,padding-left] duration-(--duration-panel) ease-panel [scrollbar-gutter:stable] min-[1180px]:data-side-panel-open:right-[calc(var(--side-panel-width)-10px)] max-sm:pt-(--mobile-top-bar-height) max-sm:pl-0"
+          className="absolute inset-0 overflow-x-hidden overflow-y-auto pl-(--web-navigation-width) transition-[right,padding-left] duration-(--duration-panel) ease-panel [scrollbar-gutter:stable] min-[1180px]:data-side-panel-open:right-(--side-panel-width) max-sm:pt-(--mobile-top-bar-height) max-sm:pl-0"
         >
           {/* Clears the floating pill: its height, its offset, and some air. */}
-          <div className="min-h-full pb-[calc(var(--player-pill-height)+var(--player-bottom-offset)+40px)]">
+          <div className="min-h-full pb-[calc(var(--player-clearance)+var(--section-gap))]">
             <Outlet />
           </div>
         </main>

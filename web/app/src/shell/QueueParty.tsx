@@ -1,18 +1,22 @@
 import { useMutation } from '@tanstack/react-query';
-import { Settings } from 'lucide-react';
+import { LogOut, Settings } from 'lucide-react';
 import { useState } from 'react';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { useSignedIn } from '@/data/music/queries';
 import { useExtension } from '@/extension/useExtension';
-import { cleanCode, CODE_LENGTH, inviteUrl, sanitizeServerUrl } from '@/party/invite';
-import { DEFAULT_SERVER, messageOf, partyServer, previewParty, useParty, usePartySettings } from '@/party/listenTogether';
+import { cleanCode, CODE_LENGTH, sanitizeServerUrl } from '@/party/invite';
+import { DEFAULT_SERVER, messageOf, previewParty, useParty, usePartySettings } from '@/party/listenTogether';
 import { PartyAvatar } from '@/party/PartyAvatar';
+import { PartyInviteControls } from '@/party/PartyInviteControls';
+import { DEFAULT_PARTY_SIZE, PartySizeSelect } from '@/party/PartySizeSelect';
 import { usePartyMembership } from '@/party/useParty';
 import { usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
 
 const action = 'secondary-action';
 const detail = 'type-body-reduced text-secondary';
+const iconAction = 'grid size-(--compact-control-height) shrink-0 place-items-center rounded-full hover:bg-quaternary disabled:opacity-40';
+const neutralIconAction = `${iconAction} text-secondary hover:text-primary`;
 type Membership = ReturnType<typeof usePartyMembership>;
 
 function closeQueue() {
@@ -28,15 +32,14 @@ export function QueueParty() {
   const error = membership.error ? messageOf(membership.error) : sessionError;
 
   return (
-    <section aria-label="Listen Together" className="mx-5 mb-3 flex-none space-y-2 rounded-[16px] border border-search-border bg-thin-material p-3">
+    <section aria-label="Listen Together" className="mx-(--panel-padding) mb-2.5 flex flex-none flex-col gap-2 rounded-artwork-md border border-search-border bg-thin-material px-3 py-2">
       <div className="flex items-center justify-between gap-2">
-        <h4 className="type-title-2-emphasized">Listen Together</h4>
+        <h4 className="m-0 type-title-3-emphasized">Listen Together</h4>
         <PrefetchLink
           to="/settings/listen-together"
-          className="grid size-7 shrink-0 place-items-center rounded-[6px] text-secondary hover:bg-quaternary hover:text-primary focus-visible:bg-quaternary focus-visible:text-primary"
-          onClick={closeQueue}
+          className={neutralIconAction}
           aria-label="Listen Together settings"
-          title="Listen Together settings"
+          data-tooltip="Listen Together settings"
         >
           <Settings size={16} aria-hidden="true" />
         </PrefetchLink>
@@ -54,6 +57,7 @@ function QueuePartyLanding({ membership }: { membership: Membership }) {
   const server = usePartySettings((s) => sanitizeServerUrl(s.customServer) ?? DEFAULT_SERVER);
   const [joining, setJoining] = useState(false);
   const [code, setCode] = useState('');
+  const [maxMembers, setMaxMembers] = useState(DEFAULT_PARTY_SIZE);
   const preview = useMutation({ mutationFn: (target: { code: string; server: string }) => previewParty(target.code, target.server) });
   const cleaned = cleanCode(code);
   const busy = membership.busy || preview.isPending;
@@ -64,8 +68,14 @@ function QueuePartyLanding({ membership }: { membership: Membership }) {
   return (
     <>
       {!joining && (
+        <label className="flex items-center justify-between gap-2 type-body-reduced text-secondary">
+          <span>Maximum participants</span>
+          <PartySizeSelect value={maxMembers} disabled={busy} onChange={setMaxMembers} />
+        </label>
+      )}
+      {!joining && (
         <div className="flex flex-wrap gap-2">
-          <button className={action} disabled={!canJoin} onClick={() => membership.submit({ type: 'start', autoplayEnabled: usePlayer.getState().autoplay })}>
+          <button className={action} disabled={!canJoin} onClick={() => membership.submit({ type: 'start', autoplayEnabled: usePlayer.getState().autoplay, maxMembers })}>
             Start a Party
           </button>
           <button className={action} aria-expanded={false} disabled={busy} onClick={() => setJoining(true)}>
@@ -126,29 +136,18 @@ function QueuePartyRoom({ code, membership }: { code: string; membership: Member
   const members = useParty((s) => s.members);
   const maxMembers = useParty((s) => s.maxMembers);
   const you = useParty((s) => s.you?.memberId);
-  const connection = useParty((s) => s.connection);
-  const clockSynced = useParty((s) => s.clockSynced);
-  const [copyStatus, setCopyStatus] = useState<'copied' | 'failed' | null>(null);
-  const status = connection === 'connecting'
-    ? 'Connecting…'
-    : connection === 'offline'
-      ? 'Offline'
-      : clockSynced ? 'In sync' : 'Syncing clocks…';
-
-  async function copyInvite() {
-    try {
-      await navigator.clipboard.writeText(inviteUrl(code, partyServer(), location.origin));
-      setCopyStatus('copied');
-    } catch {
-      setCopyStatus('failed');
-    }
-  }
-
   return (
     <>
-      <p role="status" className={detail}><span className="font-semibold tracking-wider text-primary">{code}</span> · {status}</p>
+      <PartyInviteControls
+        code={code}
+        action={(
+          <button type="button" className={`${iconAction} text-destructive`} aria-label="Leave party" data-tooltip="Leave party" disabled={membership.busy} onClick={() => membership.submit({ type: 'leave' })}>
+            <LogOut size={16} aria-hidden="true" />
+          </button>
+        )}
+      />
       {members.length > 0 && (
-        <ul aria-label={`Members · ${members.length}/${maxMembers}`} role="list" className="flex flex-wrap gap-0.5">
+        <ul aria-label={`Members · ${members.length}/${maxMembers}`} role="list" className="flex flex-wrap items-center gap-1.5">
           {members.map((member) => {
             const label = [
               `${member.displayName || 'Someone'}${member.memberId === you ? ' (you)' : ''}`,
@@ -156,7 +155,7 @@ function QueuePartyRoom({ code, membership }: { code: string; membership: Member
               !member.connected && 'Away',
             ].filter(Boolean).join(' · ');
             return (
-              <li key={member.memberId} data-tooltip={label} tabIndex={0} className="grid size-8 shrink-0 place-items-center rounded-full border border-secondary/65">
+              <li key={member.memberId} data-tooltip={label} tabIndex={0} className="grid size-7 shrink-0 place-items-center rounded-full border border-search-border">
                 <PartyAvatar name={member.displayName} url={member.avatarUrl} size={24} />
                 <span className="sr-only">{label}</span>
               </li>
@@ -164,11 +163,6 @@ function QueuePartyRoom({ code, membership }: { code: string; membership: Member
           })}
         </ul>
       )}
-      <div className="flex flex-wrap gap-2">
-        <button className="primary-action" onClick={() => void copyInvite()}>{copyStatus === 'copied' ? 'Link Copied' : 'Copy Invite Link'}</button>
-        <button className={`${action} text-red`} disabled={membership.busy} onClick={() => membership.submit({ type: 'leave' })}>Leave Party</button>
-      </div>
-      {copyStatus === 'failed' && <p role="alert" className={detail}>Couldn’t copy the link. You can share the party code above.</p>}
     </>
   );
 }

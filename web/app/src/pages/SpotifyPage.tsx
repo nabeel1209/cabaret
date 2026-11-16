@@ -6,7 +6,7 @@ import type { MusicItem } from '@/data/music/types';
 import { useSpotifyPlaylists } from '@/data/spotify/queries';
 import { useExtension } from '@/extension/useExtension';
 import { openSpotifySignIn, useRefreshSpotifyAuth, useSetSpotifyConnected, useSpotifyAuth } from '@/extension/useSpotifyAuth';
-import { PlainSkeleton } from '@/skeletons/PageSkeletons';
+import { SpotifySkeleton } from '@/skeletons/PageSkeletons';
 import { seeAllGrid } from './pageStyles';
 
 function SpotifyHeader() {
@@ -26,7 +26,7 @@ export default function SpotifyPage() {
   const retry = useRefreshSpotifyAuth();
 
   if (extension.state === 'missing') return <NeedsExtension what="your Spotify playlists" />;
-  if (auth.state === 'checking') return <PlainSkeleton />;
+  if (auth.state === 'checking') return <SpotifySkeleton header={<SpotifyHeader />} />;
   if (auth.state === 'unavailable') {
     return (
       <>
@@ -62,7 +62,7 @@ export default function SpotifyPage() {
     );
   }
   if (playlists.isError && !playlists.data) return <LoadError error={playlists.error} onRetry={() => void playlists.refetch()} />;
-  if (!playlists.data) return <PlainSkeleton />;
+  if (!playlists.data) return <SpotifySkeleton header={<SpotifyHeader />} />;
 
   const items: MusicItem[] = playlists.data.map((p) => ({
     kind: 'spotify-playlist',

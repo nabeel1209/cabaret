@@ -124,7 +124,12 @@ export function Tooltip({ scope, placement = 'right' }: {
   const portal = document.fullscreenElement ?? document.body;
   return anchor && createPortal(
     <div ref={bubble} className={`invisible fixed z-(--z-contextual-menus) w-max ${side ? 'pl-2.5 max-sm:hidden' : ''}`} aria-hidden="true">
-      <div className={`relative rounded-[8px] border border-search-border bg-thick-material px-2.5 py-1.5 type-callout-medium wrap-anywhere text-primary shadow-[0_3px_12px_var(--glassMaterialShadowColor)] ${side ? 'before:absolute before:top-1/2 before:right-full before:-translate-y-1/2 before:border-y-[6px] before:border-r-[6px] before:border-y-transparent before:border-r-opaque-shelf' : ''}`}>
+      <div className={`relative rounded-[8px] border bg-thick-material px-2.5 py-1.5 type-callout-medium wrap-anywhere text-primary shadow-[0_3px_12px_var(--glassMaterialShadowColor)] ${side ? 'tooltip-with-arrow border-transparent' : 'border-search-border'}`}>
+        {side && (
+          <svg className="absolute top-1/2 right-full mr-px -translate-y-1/2 overflow-hidden fill-thick-material stroke-search-border" width="7" height="14" viewBox="0 0 7 14">
+            <path d="M 8 0 L 1 7 L 8 14" strokeLinejoin="round" />
+          </svg>
+        )}
         {anchor.dataset.tooltip}
       </div>
     </div>,

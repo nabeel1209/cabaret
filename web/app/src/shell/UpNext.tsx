@@ -1,5 +1,5 @@
 import { Infinity as InfinityIcon, MoreHorizontal, X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Menu, MenuHeader, MenuItem, MenuSeparator, useMenuTrigger } from '@/components/Menu';
 import { Tooltip } from '@/components/Tooltip';
 import { Artwork } from '@/components/music/Artwork';
@@ -14,7 +14,7 @@ import { QueueParty } from './QueueParty';
 const square = 'grid size-7 place-items-center rounded-[6px] text-secondary hover:bg-quinary aria-pressed:text-key';
 const list = 'flex flex-col';
 
-/** A row: 55px, [art] 40px [title] 1fr [right] 40px, gap 12px, radius 6px; a key-colour line where a drag would drop. */
+/** A track row with artwork, title, and a line where a drag would drop. */
 function Row({
   entry,
   at,
@@ -37,7 +37,7 @@ function Row({
 
   return (
     <li
-      className="group/row relative grid h-[55px] grid-cols-[40px_minmax(0,1fr)_40px] items-center gap-x-3 rounded-row px-2.5 hover:bg-quinary data-dragging:opacity-40 data-over:before:absolute data-over:before:inset-x-2.5 data-over:before:-top-px data-over:before:border-t-2 data-over:before:border-t-key"
+      className="group/row relative grid h-(--track-row-height) grid-cols-[var(--track-art-size)_minmax(0,1fr)_36px] items-center gap-x-2 rounded-row px-2 hover:bg-quinary data-dragging:opacity-40 data-over:before:absolute data-over:before:inset-x-2 data-over:before:-top-px data-over:before:border-t-2 data-over:before:border-t-key"
       data-over={over || undefined}
       data-dragging={dragging || undefined}
       draggable
@@ -58,8 +58,8 @@ function Row({
       onDoubleClick={() => jumpTo(at)}
       onContextMenu={onContextMenu}
     >
-      <div className="relative size-10">
-        <Artwork src={track.thumbnail} displayWidth={40} radius="var(--radius-artwork-small)" />
+      <div className="relative size-(--track-art-size)">
+        <Artwork src={track.thumbnail} displayWidth={36} radius="var(--radius-artwork-small)" />
         {/* The ✕ over the artwork's top-left, on hover. */}
         <button
           className="absolute -top-1.5 -left-1.5 hidden size-[22px] place-items-center rounded-full bg-thick-material text-primary shadow-[0_1px_3px_#0004] [backdrop-filter:blur(10px)] group-hover/row:grid"
@@ -74,7 +74,7 @@ function Row({
         onClick={() => jumpTo(at)}
         aria-label={contributorLabel ? `Play ${track.title}. ${contributorLabel}` : `Play ${track.title}`}
       >
-        <span className="truncate type-title-3 text-primary">{track.title}</span>
+        <span className="truncate type-body-reduced text-primary">{track.title}</span>
         <span className="flex w-full items-center gap-1.5 type-body text-secondary">
           {contributor && (
             <span className="flex shrink-0" data-tooltip={contributorLabel ?? undefined}>
@@ -125,7 +125,7 @@ function Row({
 }
 
 /** Apple's Up Next (report §7), over the three-tier queue: what's next, then AutoPlay's section. */
-export function UpNext() {
+export function UpNext({ closeButton }: { closeButton?: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
   const queue = usePlayer((s) => s.queue);
   const index = usePlayer((s) => s.index);
@@ -167,7 +167,7 @@ export function UpNext() {
   return (
     <div ref={panel} className="flex min-h-0 flex-1 flex-col">
       <Tooltip scope={panel} placement="above" />
-      <div className="flex items-center gap-1.5 px-5 pt-4 pb-3">
+      <div className="flex items-center gap-1.5 px-(--panel-padding) pt-5 pb-2">
         <h3 className="flex-1 type-large-title-emphasized">Up Next</h3>
         {canClear && (
           <button className="mr-1 type-title-3 text-key" onClick={clearUpNext}>
@@ -186,6 +186,7 @@ export function UpNext() {
         <button className={square} aria-label="Playback options" {...trigger}>
           <MoreHorizontal size={16} />
         </button>
+        {closeButton}
         {origin && (
           <Menu {...origin} onClose={close} label="Playback options">
             <MenuHeader>Crossfade</MenuHeader>
@@ -201,10 +202,10 @@ export function UpNext() {
         )}
       </div>
       <QueueParty />
-      {playingFrom && <p className="truncate px-5 pb-2 type-body-reduced text-secondary">Playing from {playingFrom}</p>}
+      {playingFrom && <p className="truncate px-(--panel-padding) pb-2 type-body-reduced text-secondary">Playing from {playingFrom}</p>}
 
       {upcoming.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pb-20 text-center type-callout text-secondary">
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-(--panel-padding) pb-12 text-center type-callout text-secondary">
           <p className="type-callout-emphasized">Nothing in Up Next</p>
           <p>
             {autoplay && repeat === 'off' && index >= 0
@@ -213,7 +214,7 @@ export function UpNext() {
           </p>
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-[120px] [scrollbar-width:thin]">
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-12 [scrollbar-width:thin]">
           <ol className={list}>{rows(beforeAutoplay)}</ol>
           {afterAutoplay.length > 0 && (
             <>

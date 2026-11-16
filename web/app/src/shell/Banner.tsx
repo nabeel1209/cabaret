@@ -15,18 +15,18 @@ interface BannerProps {
 export function Banner({ title, detail, action, onDismiss }: BannerProps) {
   return (
     <div
-      className="relative z-(--z-web-chrome) flex min-h-[71px] items-center gap-4 bg-key-bg px-[30px] py-3 text-on-accent max-sm:pr-4 max-sm:pl-5"
+      className="relative z-(--z-web-chrome) grid min-h-14 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 bg-key-bg px-(--body-gutter) py-2 text-on-accent sm:has-[button]:grid-cols-[minmax(0,1fr)_auto_auto] max-sm:items-start"
       role="region"
       aria-label={title}
     >
-      <div className="min-w-0 flex-1">
-        <p className="type-title-2-emphasized max-sm:type-[700_15px/20px]">{title}</p>
-        <p className="mt-0.5 type-callout-medium opacity-90">{detail}</p>
+      <div className="min-w-0 max-sm:col-start-1 max-sm:row-start-1">
+        <p className="type-body-emphasized">{title}</p>
+        <p className="mt-0.5 type-callout opacity-90">{detail}</p>
       </div>
-      <div className="shrink-0">{action}</div>
+      <div className="max-sm:col-span-full max-sm:row-start-2">{action}</div>
       {onDismiss && (
         <button
-          className="-mr-3.5 grid size-7 place-items-center rounded-full text-on-accent opacity-85 hover:bg-[#ffffff26] hover:opacity-100"
+          className="grid size-(--compact-control-height) place-items-center rounded-full text-on-accent opacity-85 hover:bg-[#ffffff26] hover:opacity-100 max-sm:col-start-2 max-sm:row-start-1"
           onClick={onDismiss}
           aria-label="Dismiss"
         >
@@ -38,4 +38,4 @@ export function Banner({ title, detail, action, onDismiss }: BannerProps) {
 }
 
 export const bannerButtonClass =
-  'inline-flex h-8 items-center whitespace-nowrap rounded-pill bg-white px-4 type-body-emphasized text-black hover:bg-[#ffffffe0]';
+  'inline-flex min-h-(--compact-control-height) items-center whitespace-nowrap rounded-pill bg-white px-3 type-body-emphasized text-black hover:bg-[#ffffffe0] max-sm:min-h-11';

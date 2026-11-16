@@ -14,9 +14,9 @@
   --font-family: 'DM Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 
   /* font: <weight> <size>/<line-height> (report §10) */
-  --header-emphasized: 650 38px / 46px var(--font-family);
-  --large-title: 400 26px / 32px var(--font-family);
-  --large-title-emphasized: 700 26px / 32px var(--font-family);
+  --header-emphasized: 650 32px / 38px var(--font-family);
+  --large-title: 400 22px / 28px var(--font-family);
+  --large-title-emphasized: 700 22px / 28px var(--font-family);
   --title-1-emphasized: 700 22px / 26px var(--font-family);
   --title-2: 400 17px / 22px var(--font-family);
   --title-2-emphasized: 700 17px / 22px var(--font-family);
@@ -35,17 +35,29 @@
   --footnote: 400 11px / 14px var(--font-family);
 
   /* ---- Layout ------------------------------------------------------------ */
-  --web-navigation-width: 268px;
-  --body-gutter: 24px;
-  --player-pill-height: 70px;
-  --player-bottom-offset: 28px;
-  --side-panel-width: 426px;
-  --mobile-top-bar-height: 78px;
+  --web-navigation-width: 232px;
+  --shell-inset: 16px;
+  --body-gutter: 20px;
+  --section-gap: 24px;
+  --panel-padding: 16px;
+  --control-height: 36px;
+  --compact-control-height: 30px;
+  --settings-row-height: 44px;
+  --nav-row-height: 36px;
+  --track-row-height: 48px;
+  --track-art-size: 36px;
+  --player-pill-height: 52px;
+  --player-bottom-offset: 22px;
+  --player-clearance: calc(var(--player-bottom-offset) + var(--player-pill-height) + 12px);
+  --side-panel-content-width: 336px;
+  --side-panel-width: calc(var(--side-panel-content-width) + var(--shell-inset));
+  --mobile-top-bar-height: 70px;
 
   /* ---- Radii ------------------------------------------------------------- */
   --radius-artwork-small: 7px; /* 40px track rows, horizontal lockups */
   --radius-artwork-medium: 16px; /* square lockups */
   --radius-artwork-large: 20px; /* album header, editorial cards */
+  --radius-panel: 20px;
   --radius-nav-item: 11px;
   --radius-track-row: 6px;
   --radius-pill: 1000px;
@@ -97,7 +109,7 @@
   --surface-edge: rgb(40 57 87 / .13);
   --glass-highlight: rgb(255 255 255 / .85);
   --glass-lift: 0 8px 24px -9px rgb(16 27 47 / .22);
-  --group-fill: rgb(255 255 255 / .42);
+  --group-fill: var(--accent-group, rgb(255 255 255 / .42));
   --group-edge: rgb(67 83 106 / .16);
   --group-lift: 0 4px 13px -5px rgb(16 23 39 / .16);
   --keyColor-focus-color: rgba(var(--keyColor-rgb), 0.6);
@@ -115,7 +127,7 @@
   --labelDivider: #00000026;
   --vibrantDivider: #3c3c434a;
 
-  --glassMaterialBackground: rgb(252 253 255 / .64);
+  --glassMaterialBackground: var(--accent-glass, rgb(252 253 255 / .64));
   --glassMaterialShadowColor: #0000001a;
   --glassMaterialInnerStroke: #000000;
   --glassMaterialInnerStrokeAlpha: 0.05;
@@ -154,13 +166,25 @@
 
 @media (min-width: 1000px) {
   :root {
-    --body-gutter: 42px;
+    --body-gutter: 32px;
   }
 }
 
-@media (min-width: 484px) and (max-width: 767.31px) {
+@media (width < 484px) {
   :root {
-    --web-navigation-width: 33.8842975207vw;
+    --body-gutter: 16px;
+    --section-gap: 20px;
+    --panel-padding: 12px;
+    --control-height: 44px;
+    --compact-control-height: 36px;
+    --nav-row-height: 44px;
+    --player-bottom-offset: 12px;
+  }
+}
+
+@media (484px <= width < 768px) {
+  :root {
+    --web-navigation-width: min(30vw, 216px);
   }
 }
 
@@ -189,7 +213,7 @@
   --surface-edge: rgb(198 215 240 / .20);
   --glass-highlight: rgb(255 255 255 / .13);
   --glass-lift: 0 10px 24px -9px rgb(0 0 0 / .38);
-  --group-fill: rgb(89 104 130 / .245);
+  --group-fill: var(--accent-group, rgb(89 104 130 / .245));
   --group-edge: rgb(185 203 230 / .24);
   --group-lift: 0 4px 13px -5px rgb(0 0 0 / .3);
 
@@ -206,7 +230,7 @@
   --labelDivider: #ffffff1a;
   --vibrantDivider: #ebebf530;
 
-  --glassMaterialBackground: rgb(48 58 73 / .56);
+  --glassMaterialBackground: var(--accent-glass, rgb(48 58 73 / .56));
   --glassMaterialShadowColor: #00000033;
   --glassMaterialInnerStroke: #ffffff;
   --glassMaterialInnerStrokeAlpha: 0.25;

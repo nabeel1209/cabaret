@@ -20,11 +20,11 @@ import { Lcd } from './Lcd';
 import { usePlaybackControls } from './usePlaybackControls';
 import { fadeForVolume, VolumeControl } from './VolumeControl';
 
-const control = 'grid place-items-center rounded-[6px] disabled:opacity-40';
+const control = 'grid place-items-center disabled:opacity-40';
 // Shuffle and repeat: secondary, and the key colour when on, as Apple's toggles.
-const toggle = `${control} size-7 text-secondary aria-pressed:text-key`;
-const transport = `${control} size-7 text-primary`;
-const action = 'grid h-7 w-6 place-items-center rounded-[4px] text-primary aria-pressed:text-key';
+const toggle = `${control} size-6 rounded-[6px] text-secondary aria-pressed:text-key`;
+const transport = `${control} size-6 rounded-[6px] text-primary`;
+const action = 'grid h-7 w-6 place-items-center rounded-[4px] text-primary aria-pressed:text-key max-sm:min-h-11 max-sm:w-9';
 // The actions the volume level slides in over: they fade out while it's open.
 const fading = `${action} ${fadeForVolume}`;
 
@@ -46,30 +46,30 @@ export function PlayerBar() {
   const menu = useMenuTrigger();
 
   return (
-    // The side panel overlays the page; the pill re-centres in what's left.
+    // On wide screens the pill makes room beside the panel; at smaller desktop widths the panel stops above it.
     <div
-      className="pointer-events-none absolute right-0 bottom-(--player-bottom-offset) left-(--web-navigation-width) z-[calc(var(--z-web-chrome)-1)] flex justify-center px-5 transition-[left,padding-inline-end] duration-(--duration-panel) ease-panel min-[1180px]:data-[panel-open=true]:pe-(--side-panel-width) max-md:inset-x-0 max-sm:bottom-3 max-sm:px-4 max-sm:data-[has-track=false]:hidden"
+      className="pointer-events-none absolute right-0 bottom-(--player-bottom-offset) left-(--web-navigation-width) z-[calc(var(--z-web-chrome)-1)] flex justify-center px-(--body-gutter) transition-[left,padding-inline-end] duration-(--duration-panel) ease-panel min-[1180px]:data-[panel-open=true]:pe-[calc(var(--side-panel-width)+var(--shell-inset))] max-md:inset-x-0 max-sm:data-[has-track=false]:hidden"
       data-panel-open={sidePanel !== null}
       data-has-track={!!videoId}
     >
       <div
-        className="glass-pill group/pill pointer-events-auto relative grid h-(--player-pill-height) w-[min(742px,100%)] grid-cols-[minmax(138px,197px)_minmax(105px,1fr)_auto] items-center rounded-pill px-4 max-sm:h-[58px] max-sm:grid-cols-[42px_minmax(0,1fr)_auto] max-sm:px-2.5"
+        className="glass-pill group/pill pointer-events-auto relative grid h-(--player-pill-height) w-full max-w-[800px] grid-cols-[minmax(144px,174px)_minmax(100px,1fr)_auto] items-center rounded-pill px-3 max-sm:grid-cols-[44px_minmax(0,1fr)_auto] max-sm:px-2"
         role="region"
         aria-label="Player"
       >
-        <div className="flex items-center justify-between pr-2">
+        <div className="flex items-center justify-between sm:pr-1">
           <button className={`${toggle} max-sm:hidden`} aria-label="Shuffle" aria-pressed={shuffle} onClick={toggleShuffle}>
-            <ShuffleIcon size={28} />
+            <ShuffleIcon size={22} />
           </button>
-          <div className="player-transport flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             <button className={`${transport} max-sm:hidden`} disabled={!canPrevious} aria-label="Previous" onClick={previous}>
-              <BackwardIcon size={26} />
+              <BackwardIcon size={22} />
             </button>
-            <button className={`${transport} size-9`} disabled={!canPlayPause} aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}>
-              {playing ? <PauseIcon size={28} /> : <PlayIcon size={28} />}
+            <button className={`${control} size-8 rounded-full bg-(--control-active) text-key max-sm:size-11`} disabled={!canPlayPause} aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}>
+              {playing ? <PauseIcon size={24} /> : <PlayIcon size={24} />}
             </button>
             <button className={`${transport} max-sm:hidden`} disabled={!canNext} aria-label="Next" onClick={next}>
-              <ForwardIcon size={26} />
+              <ForwardIcon size={22} />
             </button>
           </div>
           <button
@@ -78,11 +78,11 @@ export function PlayerBar() {
             aria-pressed={repeat !== 'off'}
             onClick={cycleRepeat}
           >
-            {repeat === 'one' ? <RepeatOneIcon size={28} /> : <RepeatIcon size={28} />}
+            {repeat === 'one' ? <RepeatOneIcon size={22} /> : <RepeatIcon size={22} />}
           </button>
         </div>
 
-        <div className="h-full min-w-0 px-3 py-2.5 max-sm:px-1 max-sm:py-1.5" onContextMenu={track ? menu.onContextMenu : undefined}>
+        <div className="h-full min-w-0 px-2 max-sm:px-1" onContextMenu={track ? menu.onContextMenu : undefined}>
           <Lcd message={message} />
         </div>
 

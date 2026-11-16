@@ -13,6 +13,7 @@ import { Select } from '@/components/Select';
 import { AUTOMIX_BARS } from '@/playback/automix/choices';
 import { useAppearance } from '@/state/appearance';
 import { CROSSFADE_CHOICES, usePlayer } from '@/state/player';
+import { AccentSetting } from './AccentSetting';
 import { AudioQualitySetting } from './AudioSourceSettings';
 import { AppleMusicIntegration, AppleMusicToggles, CanvasToggle, DiscordIntegration, LyricSourcesAccess, SpotifyIntegration, Toggle } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
@@ -100,6 +101,7 @@ export default function SettingsPage() {
                 onChange={setTheme}
               />
             </label>
+            <AccentSetting />
           </section>
 
           <h2 className={settingsUi.sectionHeader}>Account & Integrations</h2>

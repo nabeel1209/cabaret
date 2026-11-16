@@ -88,18 +88,18 @@ function Transport({ controls }: { controls: ReturnType<typeof usePlaybackContro
   const { togglePlay, next, previous, toggleShuffle, cycleRepeat } = usePlayer.getState();
 
   return (
-    <div className="mx-auto mt-[clamp(8px,1.6vh,16px)] mb-0 flex h-13 w-[min(100%,315px)] items-center justify-between">
+    <div className="mx-auto mt-[clamp(6px,1.4vh,12px)] mb-0 flex h-13 w-[min(100%,284px)] items-center justify-between">
       <button className={toggle} aria-label="Shuffle" aria-pressed={shuffle} onClick={toggleShuffle}>
-        <ShuffleIcon size={30} />
+        <ShuffleIcon size={24} />
       </button>
       <button className={skip} disabled={!canPrevious} aria-label="Previous" onClick={previous}>
-        <BackwardIcon size={40} />
+        <BackwardIcon size={34} />
       </button>
       <button className={`${transportButton} size-14 text-primary`} disabled={!canPlayPause} aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}>
-        {playing ? <PauseIcon size={48} /> : <PlayIcon size={48} />}
+        {playing ? <PauseIcon size={40} /> : <PlayIcon size={40} />}
       </button>
       <button className={skip} disabled={!canNext} aria-label="Next" onClick={next}>
-        <ForwardIcon size={40} />
+        <ForwardIcon size={34} />
       </button>
       <button
         className={toggle}
@@ -107,7 +107,7 @@ function Transport({ controls }: { controls: ReturnType<typeof usePlaybackContro
         aria-pressed={repeat !== 'off'}
         onClick={cycleRepeat}
       >
-        {repeat === 'one' ? <RepeatOneIcon size={30} /> : <RepeatIcon size={30} />}
+        {repeat === 'one' ? <RepeatOneIcon size={24} /> : <RepeatIcon size={24} />}
       </button>
     </div>
   );
@@ -235,7 +235,7 @@ export function FullScreenPlayer() {
     <div
       // Menus and dialogs portal above the player.
       // --art, the artwork's side: Apple's 461px at 1440px wide, and never taller than the screen leaves room for.
-      className="fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate animate-enter overflow-hidden bg-page text-primary [--art:min(32vw,calc(100dvh-330px),720px)] motion-reduce:[animation-name:fade-in] max-md:[--art:min(84vw,calc(100dvh-330px),420px)]"
+      className="fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate animate-enter overflow-hidden bg-page text-primary [--art:clamp(64px,min(28vw,calc(100dvh-330px)),560px)] motion-reduce:[animation-name:fade-in] max-md:[--art:clamp(64px,min(76vw,calc(100dvh-330px)),360px)]"
       role="dialog"
       aria-modal="true"
       aria-label="Now Playing"
@@ -321,7 +321,7 @@ export function FullScreenPlayer() {
             {video && !theater && <VideoSurface className="absolute inset-0" />}
           </div>
 
-          <div className={`flex items-center gap-3${theater ? '' : ' mt-[clamp(20px,3.2vh,32px)]'}${column ? ' max-md:mt-0' : ''}`}>
+          <div className={`flex items-center gap-3${theater ? '' : ' mt-[clamp(16px,2.5vh,24px)]'}${column ? ' max-md:mt-0' : ''}`}>
             {/* As the mini player's: the title opens the album, each credited name its artist. */}
             <div className="flex min-w-0 flex-1 flex-col gap-0.5" onContextMenu={track ? menu.onContextMenu : undefined}>
               <div className="flex min-w-0 items-center">

@@ -15,8 +15,7 @@ import { useHome, useLibrary, usePlaylist, useYouTubeReady } from '@/data/music/
 import type { MusicItem, Track } from '@/data/music/types';
 import { useExtension } from '@/extension/useExtension';
 import { isMobileBrowser } from '@/lib/platform';
-import { HomeSkeleton } from '@/skeletons/PageSkeletons';
-import { ShelfSkeleton } from '@/skeletons/ShelfSkeleton';
+import { FeaturedPlaylistSkeleton, HomeSkeleton } from '@/skeletons/PageSkeletons';
 
 const RECENT_TITLE = 'Recently Played';
 const RECENT_LIMIT = 20;
@@ -42,6 +41,7 @@ function FeaturedPlaylist({ item }: { item: MusicItem }) {
   const header = playlist.data?.pages[0]?.header;
   const tracks = playlist.data?.pages.flatMap((page) => page.tracks) ?? [];
   const to = hrefFor(item);
+  if (to && playlist.isLoading) return <FeaturedPlaylistSkeleton />;
   if (!header || !tracks.length || !to) return null;
   return (
     <section className="home-feature" aria-labelledby="featured-playlist-title">
@@ -104,7 +104,7 @@ export default function HomePage() {
           <img src={listeningRoom} alt="" width={1312} height={437} />
           <h2 id="handoff-title" className="type-large-title-emphasized">Listen with the Android app</h2>
           <p className="text-secondary">This browser can’t install the BitChord extension.</p>
-          <a className="primary-action justify-self-start px-8" href={config.androidAppUrl} target="_blank" rel="noreferrer">Get the App</a>
+          <a className="primary-action justify-self-start" href={config.androidAppUrl} target="_blank" rel="noreferrer">Get the App</a>
         </section>
       </>
     );
@@ -147,8 +147,12 @@ export default function HomePage() {
           <ul className="home-recent-grid">
             {recent.slice(0, 4).map((track, index) => (
               <li key={track.videoId}>
-                <SquareLockup item={{ ...trackItem(track), subtitle: track.artists.map((artist) => artist.name).join(', ') }}
-                  aspect={5 / 3} width={320} onPlay={() => playList(recent, index, { source: RECENT_SOURCE })} />
+                <SquareLockup
+                  item={{ ...trackItem(track), subtitle: track.artists.map((artist) => artist.name).join(', ') }}
+                  width={272}
+                  aspect={5 / 3}
+                  onPlay={() => playList(recent, index, { source: RECENT_SOURCE })}
+                />
               </li>
             ))}
           </ul>
@@ -157,7 +161,7 @@ export default function HomePage() {
       {!featured && !recent.length && !shelves.length && <EmptyState title="No recommendations yet" detail="Search for music or check back later." />}
       <Shelves shelves={shelves} />
       <div ref={sentinel} />
-      {home.isFetchingNextPage && <ShelfSkeleton kind="square" />}
+      {home.isFetchingNextPage && <p className="mx-(--body-gutter) py-3 type-callout text-secondary" role="status">Loading more…</p>}
       {home.isFetchNextPageError && <LoadMoreError onRetry={() => void home.fetchNextPage()} />}
     </>
   );

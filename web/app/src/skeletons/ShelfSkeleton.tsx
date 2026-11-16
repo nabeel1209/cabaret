@@ -1,22 +1,22 @@
-import { shelfHeader, shelfKinds, shelfList, shelfSection, type ShelfKind } from '@/components/shelf';
+import { shelfHeader, shelfKinds, shelfList, shelfSection, shelfTrackRow, type ShelfKind } from '@/components/shelf';
 import { SkeletonBlock, SkeletonLine } from '@/components/Skeleton';
 
 export type { ShelfKind };
 
 /** How many placeholders fill a shelf at the widest breakpoint, per row. */
 const ITEMS: Record<ShelfKind, number> = {
-  editorial: 3,
-  square: 6,
-  tracks: 16,
-  horizontal: 8,
-  video: 5,
-  circle: 10,
+  editorial: 4,
+  square: 8,
+  tracks: 20,
+  horizontal: 10,
+  video: 7,
+  circle: 11,
 };
 
 const caption = 'mt-2 flex flex-col gap-px';
 const trackText = 'flex flex-col gap-px px-1';
 
-function Item({ kind }: { kind: ShelfKind }) {
+export function ShelfItemSkeleton({ kind }: { kind: ShelfKind }) {
   switch (kind) {
     case 'square':
       return (
@@ -49,12 +49,13 @@ function Item({ kind }: { kind: ShelfKind }) {
       );
     case 'tracks':
       return (
-        <div className="grid h-[55px] grid-cols-[40px_1fr] items-center gap-x-3 py-[7.5px] pr-3.5 pl-0">
-          <SkeletonBlock width={40} height={40} radius="var(--radius-artwork-small)" />
+        <div className={shelfTrackRow}>
+          <SkeletonBlock aspectRatio="1" radius="var(--radius-artwork-small)" />
           <div className={trackText}>
             <SkeletonLine lineHeight={16} fontSize={13} width="70%" />
             <SkeletonLine lineHeight={15} fontSize={12} width="40%" />
           </div>
+          <div className="size-7" />
         </div>
       );
     case 'horizontal':
@@ -93,7 +94,7 @@ export function ShelfSkeleton({ kind, title = true }: { kind: ShelfKind; title?:
       <div className="relative">
         <div className={`${shelfList} ${shelfKinds[kind]}`}>
           {Array.from({ length: ITEMS[kind] }, (_, i) => (
-            <Item key={i} kind={kind} />
+            <ShelfItemSkeleton key={i} kind={kind} />
           ))}
         </div>
       </div>

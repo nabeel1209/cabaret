@@ -9,11 +9,10 @@ import { Artwork } from './Artwork';
 import { ExplicitBadge } from './ExplicitBadge';
 import { albumHref, artistHref, formatDuration } from './links';
 import { playList, playTrack, type ListContext } from './play';
+import { TrackListHeader } from './TrackListHeader';
 import { TrackMenu } from './TrackMenu';
+import { cell, ROW_HEIGHT, rowVariant, secondary, tertiary, time, type Variant } from './trackListLayout';
 
-type Variant = 'album' | 'playlist';
-
-const ROW_HEIGHT: Record<Variant, number> = { album: 46, playlist: 54 };
 /** Below this, plain rows: an album or a short playlist gains nothing from virtualizing. */
 const VIRTUALIZE_FROM = 80;
 
@@ -32,12 +31,6 @@ interface TrackListProps {
 
 /* Track lists (report §3 album rows, §14 playlist rows). */
 
-const cell = 'flex h-full min-w-0 items-center';
-// 396 / 274 / 274 / 141 at 1440px (report §14).
-const playlistColumns = 'grid-cols-[minmax(0,36.5fr)_minmax(0,25.25fr)_minmax(0,25.25fr)_minmax(0,13fr)]';
-// Artist and album: playlists only, and not below 768px.
-const secondary = `${cell} pe-2.5 max-md:hidden`;
-const tertiary = `${cell} pe-4 max-md:hidden`;
 // A row from another catalogue with no YouTube Music song (yet) is dimmed.
 const dimmed = 'group-data-unavailable/row:opacity-45';
 const link = 'text-inherit hover:underline group-data-current/row:text-primary';
@@ -52,11 +45,6 @@ const row = [
   'before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:border-t-[0.5px] before:border-t-divider',
   'hover:before:border-t-transparent data-current:before:border-t-transparent [&:hover+&]:before:border-t-transparent [&[data-current]+&]:before:border-t-transparent',
 ].join(' ');
-
-const rowVariant: Record<Variant, string> = {
-  album: 'h-[46px] grid-cols-[minmax(0,1fr)_auto] rounded-row',
-  playlist: `h-[54px] ${playlistColumns} rounded-[12px] max-md:grid-cols-[minmax(0,1fr)_auto]`,
-};
 
 function Artists({ artists }: { artists: ArtistRef[] }) {
   return (
@@ -80,11 +68,6 @@ function Artists({ artists }: { artists: ArtistRef[] }) {
   );
 }
 
-const time: Record<Variant, string> = {
-  album: 'relative justify-end pe-3 type-body tabular-nums',
-  playlist: 'relative justify-end pe-[18px] type-body tabular-nums',
-};
-
 interface RowProps {
   track: Track;
   variant: Variant;
@@ -104,6 +87,7 @@ function Row({ track, variant, position, fallbackArtwork, onPlayRow }: RowProps)
   return (
     <div
       className={`${row} ${rowVariant[variant]}`}
+      style={{ height: ROW_HEIGHT[variant] }}
       data-variant={variant}
       data-current={current || undefined}
       data-unavailable={unavailable}
@@ -111,11 +95,11 @@ function Row({ track, variant, position, fallbackArtwork, onPlayRow }: RowProps)
       onDoubleClick={onPlay}
       onContextMenu={unavailable ? undefined : menu.onContextMenu}
     >
-      <div className={`${cell} gap-3`}>
-        <div className={`relative grid w-10 shrink-0 place-items-center${variant === 'playlist' ? ' ms-[7px]' : ''}`}>
+      <div className={`${cell} gap-2.5`}>
+        <div className={`relative grid w-(--track-art-size) shrink-0 place-items-center${variant === 'playlist' ? ' ms-[7px]' : ''}`}>
           {variant === 'playlist' ? (
             <>
-              <Artwork src={track.thumbnail ?? fallbackArtwork ?? null} displayWidth={40} radius="var(--radius-artwork-small)" />
+              <Artwork src={track.thumbnail ?? fallbackArtwork ?? null} displayWidth={36} radius="var(--radius-artwork-small)" />
               {current && (
                 // The playing row's marker: a still play glyph over the artwork (or where the number was).
                 <span
@@ -200,17 +184,6 @@ function Row({ track, variant, position, fallbackArtwork, onPlayRow }: RowProps)
   );
 }
 
-function Header() {
-  return (
-    <div className={`grid h-8 items-center ${playlistColumns} type-callout-emphasized text-secondary max-md:hidden`} aria-hidden="true">
-      <div className={`${cell} gap-3 ps-[7px]`}>Song</div>
-      <div className={secondary}>Artist</div>
-      <div className={tertiary}>Album</div>
-      <div className={`${cell} ${time.playlist}`}>Time</div>
-    </div>
-  );
-}
-
 /**
  * Album and playlist track lists (report §3, §14): hairline-divided rows,
  * hover fill, the number (or artwork) turning into a play button. Long lists
@@ -248,7 +221,7 @@ export function TrackList({ tracks, variant, fallbackArtwork, fallbackArtists, o
 
   return (
     <div className="mx-(--body-gutter) type-callout text-secondary" data-variant={variant} role="table" aria-label="Songs">
-      {variant === 'playlist' && <Header />}
+      {variant === 'playlist' && <TrackListHeader />}
       <div ref={container}>
         {virtual ? (
           <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>

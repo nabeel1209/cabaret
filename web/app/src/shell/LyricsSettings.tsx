@@ -46,22 +46,21 @@ export function LyricsSettings({ onClose }: { onClose: () => void }) {
   const missing = granted ? EXTENSION_ORIGINS.filter((o) => !granted.includes(o)) : [];
 
   return createPortal(
-    // A modal (report §8): scrim, 14px card radius, fade with a slight zoom, 30px close circle.
     <div className="fixed inset-0 z-(--z-modal) grid animate-fade place-items-center bg-scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
-        className="flex max-h-[min(720px,calc(100vh-48px))] w-[min(520px,calc(100vw-32px))] animate-zoom flex-col rounded-[26px] glass-material"
+        className="flex max-h-[min(680px,calc(100dvh-32px))] w-[min(480px,calc(100vw-32px))] animate-zoom flex-col rounded-(--radius-panel) glass-material"
         role="dialog"
         aria-modal="true"
         aria-label="Lyric settings"
       >
-        <header className="flex items-center justify-between px-5 pt-[18px] pb-2">
+        <header className="flex items-center justify-between px-(--panel-padding) pt-3 pb-2">
           <h2 className="type-title-2-emphasized">Lyrics</h2>
-          <button className="grid size-[30px] place-items-center rounded-full bg-quinary text-secondary" aria-label="Close" onClick={onClose}>
+          <button className="grid size-(--compact-control-height) place-items-center rounded-full bg-quinary text-secondary" aria-label="Close" onClick={onClose}>
             <X size={16} />
           </button>
         </header>
 
-        <div className="overflow-y-auto px-5 pb-5">
+        <div className="overflow-y-auto px-(--panel-padding) pb-(--panel-padding)">
           <h3 className={section}>Providers</h3>
           <p className={note}>Asked all at once; the first in this order with word-timed lyrics wins.</p>
           <ol className={group}>
@@ -117,7 +116,7 @@ export function LyricsSettings({ onClose }: { onClose: () => void }) {
 
           <h3 className={section}>PaxSenix key</h3>
           <input
-            className="w-full rounded-[10px] border-0 bg-quinary px-3 py-2 type-body text-primary"
+            className="text-field w-full type-body-reduced"
             type="password"
             placeholder="For PaxSenix: Spotify and Musixmatch"
             value={key}

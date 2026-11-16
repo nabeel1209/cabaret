@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { lazy, Suspense } from 'react';
+import { usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
 import { UpNext } from './UpNext';
 
@@ -10,24 +11,35 @@ const LyricsPanel = lazy(() => import('./LyricsPanel').then((m) => ({ default: m
 export function SidePanel() {
   const panel = useUi((s) => s.sidePanel);
   const close = useUi((s) => s.closeSidePanel);
+  const hasTrack = usePlayer((s) => !!s.nowPlaying?.videoId);
   // Hidden under the full-screen player, which has its own lyrics: one am-lyrics at a time.
   const fullScreen = useUi((s) => s.fullScreen);
   if (!panel || fullScreen) return null;
 
+  const closeButton = (
+    <button
+      type="button"
+      aria-label="Close panel"
+      onClick={close}
+      className={panel === 'lyrics'
+        ? 'lyrics-toolbar-button shrink-0'
+        : 'grid size-7 shrink-0 place-items-center rounded-[6px] text-secondary hover:bg-quinary hover:text-primary'}
+    >
+      <X size={17} />
+    </button>
+  );
+
   return (
     <aside
-      className="absolute inset-y-5 right-5 z-(--z-web-chrome) flex w-[min(374px,calc(100%-40px))] animate-slide-in flex-col overflow-hidden rounded-[26px] glass-material max-sm:inset-x-4 max-sm:bottom-4 max-sm:top-[86px] max-sm:w-auto min-[1180px]:right-[52px]"
+      className="absolute inset-y-(--shell-inset) right-(--shell-inset) z-(--z-web-chrome) flex w-(--side-panel-content-width) animate-slide-in flex-col overflow-hidden rounded-(--radius-panel) glass-material sm:max-[1180px]:bottom-(--player-clearance) max-sm:inset-x-(--body-gutter) max-sm:top-(--mobile-top-bar-height) max-sm:w-auto max-sm:data-[has-track]:bottom-(--player-clearance)"
       aria-label={panel === 'up-next' ? 'Up Next' : 'Lyrics'}
+      data-has-track={hasTrack || undefined}
     >
-      <button type="button" aria-label="Close panel" onClick={close}
-        className="absolute right-3 bottom-3 z-2 grid size-8 place-items-center rounded-full bg-thick-material text-secondary hover:text-primary">
-        <X size={17} />
-      </button>
       {panel === 'up-next' ? (
-        <UpNext />
+        <UpNext closeButton={closeButton} />
       ) : (
-        <Suspense fallback={null}>
-          <LyricsPanel />
+        <Suspense fallback={<div className="flex justify-end px-(--panel-padding) pt-3 pb-1">{closeButton}</div>}>
+          <LyricsPanel closeButton={closeButton} />
         </Suspense>
       )}
     </aside>

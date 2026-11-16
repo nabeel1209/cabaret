@@ -6,6 +6,7 @@ import { useSetListSaved, useSignedIn } from '@/data/music/queries';
 import type { AppleMotion } from '@/data/apple/motionArt';
 import type { HeaderInfo } from '@/data/music/types';
 import { Artwork } from './Artwork';
+import { detailActions, detailArtworkWidth, detailHeaderLayout, detailHeadings } from './detailLayout';
 import { ExplicitBadge } from './ExplicitBadge';
 import { MotionArtwork } from './MotionArtwork';
 import { artistHref } from './links';
@@ -23,9 +24,9 @@ interface DetailHeaderProps {
 
 /** Shuffle (circle) · Play (pill), report §14; also the Spotify playlist's Import button. */
 export const detailButton = {
-  pill: 'primary-action min-w-[96px]',
+  pill: 'primary-action min-w-20',
   circle:
-    'grid size-9 place-items-center rounded-full border-[0.75px] border-quaternary bg-quinary text-primary disabled:opacity-40 enabled:hover:bg-quaternary',
+    'grid size-(--control-height) place-items-center rounded-full border-[0.75px] border-quaternary bg-quinary text-primary disabled:opacity-40 enabled:hover:bg-quaternary',
 };
 
 /**
@@ -39,15 +40,15 @@ export function DetailHeader({ info, onPlay, onShuffle, canPlay, extra, motion }
   const library = signedIn ? info.library : null;
   return (
     // Artwork beside the headings, description and actions; stacked and centred below 768px.
-    <div className="music-detail mx-(--body-gutter) mt-[52px] mb-8 grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_1fr_auto] gap-x-8 p-6 [grid-template-areas:'artwork_headings'_'artwork_description'_'artwork_actions'] max-md:grid-cols-[1fr] max-md:grid-rows-[auto] max-md:justify-items-center max-md:pt-4 max-md:text-center max-md:[grid-template-areas:'artwork'_'headings'_'actions'_'description']">
-      <div className="relative w-[205px] self-start rounded-artwork-lg shadow-[0_10px_20px_0_var(--radiosityShadowColor)] [grid-area:artwork] max-lg:w-[180px] max-md:w-[min(270px,70vw)]">
+    <div className={detailHeaderLayout}>
+      <div className={`relative self-start rounded-artwork-lg shadow-[0_10px_20px_0_var(--radiosityShadowColor)] [grid-area:artwork] ${detailArtworkWidth}`}>
         {info.thumbnail && (
           // A blurred copy behind the artwork: Apple's radiosity glow.
           <div className="absolute inset-0 -z-1 scale-88 opacity-30 blur-[20px] saturate-200" aria-hidden="true">
             <Artwork src={info.thumbnail} displayWidth={80} radius="var(--radius-artwork-large)" />
           </div>
         )}
-        <Artwork src={info.thumbnail} displayWidth={270} radius="var(--radius-artwork-large)" eager />
+        <Artwork src={info.thumbnail} displayWidth={196} radius="var(--radius-artwork-large)" eager />
         {/* Apple's motion artwork, over the cover once it's playing. */}
         {motion && (
           <MotionArtwork
@@ -57,13 +58,13 @@ export function DetailHeader({ info, onPlay, onShuffle, canPlay, extra, motion }
           />
         )}
       </div>
-      <div className="flex flex-col justify-center [grid-area:headings] max-md:items-center max-md:pt-5">
+      <div className={detailHeadings}>
         <h1 className="flex items-center type-header-emphasized tracking-[-.035em] max-md:justify-center">
           {info.title}
           {info.explicit && <ExplicitBadge size={16} />}
         </h1>
         {info.artists.length > 0 && (
-          <div className="type-large-title leading-[30px] text-primary">
+          <div className="type-title-2 text-primary">
             {info.artists.map((artist, i) => {
               const href = artistHref(artist.id);
               return (
@@ -95,7 +96,7 @@ export function DetailHeader({ info, onPlay, onShuffle, canPlay, extra, motion }
           )}
         </div>
       )}
-      <div className="mt-3.5 flex flex-wrap items-center gap-2 self-end [grid-area:actions]">
+      <div className={detailActions}>
         <button className={detailButton.pill} onClick={onPlay} disabled={!canPlay}>
           <PlayIcon size={18} />
           <span>Play</span>

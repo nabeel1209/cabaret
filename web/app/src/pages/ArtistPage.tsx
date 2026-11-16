@@ -21,7 +21,7 @@ function ArtistName({ name, apple }: { name: string; apple: AppleArtistArt | nul
   const logoShown = !!logo && shown === logo;
   return (
     <h1
-      className="type-header-emphasized text-[clamp(34px,5vw,64px)] leading-[1.05] [text-shadow:0_2px_20px_#00000059] data-logo:w-full data-logo:[text-shadow:none]"
+      className="type-header-emphasized text-[clamp(28px,4vw,48px)] leading-[1.1] [text-shadow:0_2px_20px_#00000059] data-logo:w-full data-logo:[text-shadow:none]"
       data-logo={logoShown || undefined}
     >
       {!logoShown && name}
@@ -65,7 +65,7 @@ export default function ArtistPage() {
   return (
     <>
       {/* The hero (report §4): full-bleed, ~1.93:1 of the content column, the name and actions centred near the bottom. */}
-      <header className="relative max-h-[70vh] overflow-hidden">
+      <header className="relative max-h-[56vh] overflow-hidden">
         <div className="relative w-full">
           <Artwork src={data.heroImage} displayWidth={1200} aspect={1165 / 604} eager />
           {/* Apple's photograph fades in over YouTube's once it arrives. */}
@@ -89,8 +89,7 @@ export default function ArtistPage() {
           <ArtistName name={data.name} apple={apple} />
           {data.audience && <p className="type-callout-emphasized text-secondary">{data.audience}</p>}
           <button
-            // The 56px key-colour play button.
-            className="mt-2.5 grid size-14 place-items-center rounded-full bg-(--play-fill,var(--keyColorBG)) text-(--play-glyph,var(--on-accent)) shadow-[0_2px_6px_-4px_#0006,inset_0_0_2px_#ffffff1a] disabled:opacity-40 enabled:hover:scale-[1.04]"
+            className="mt-2 grid size-11 place-items-center rounded-full bg-(--play-fill,var(--keyColorBG)) text-(--play-glyph,var(--on-accent)) shadow-[0_2px_6px_-4px_#0006,inset_0_0_2px_#ffffff1a] disabled:opacity-40 enabled:hover:scale-[1.04]"
             // Apple's fill for the Play circle, with the triangle in the page's colour,
             // as the phone cuts it out of the circle; white without a key colour.
             style={

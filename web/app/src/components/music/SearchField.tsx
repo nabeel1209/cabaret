@@ -72,10 +72,10 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
           pick(active >= 0 ? options[active] : undefined);
         }}
       >
-        <Search size={15} strokeWidth={2.4} className="pointer-events-none absolute left-3.5 text-secondary" aria-hidden="true" />
+        <Search size={15} strokeWidth={2.4} className="pointer-events-none absolute left-3 text-secondary" aria-hidden="true" />
         <input
           ref={input}
-          className="text-field w-full pr-9 pl-10 type-body-reduced placeholder:text-tertiary [&::-webkit-search-cancel-button]:hidden"
+          className="text-field w-full pr-9 pl-9 type-body-reduced placeholder:text-tertiary [&::-webkit-search-cancel-button]:hidden"
           type="search"
           value={value}
           placeholder="Artists, Songs, Lyrics, and More"

@@ -1,6 +1,7 @@
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { useMenuTrigger } from '@/components/Menu';
 import { PlayIcon } from '@/components/icons/Transport';
+import { shelfTrackRow } from '@/components/shelf';
 import type { MusicItem } from '@/data/music/types';
 import { Artwork } from './Artwork';
 import { ExplicitBadge } from './ExplicitBadge';
@@ -60,11 +61,24 @@ function PlayPlatter({ item, onPlay }: { item: MusicItem; onPlay?: (() => void) 
 }
 
 /** The artwork with its hover scrim, linking to the item or playing it. */
-function LockupArtwork({ item, width, aspect, menu, onPlay }: { item: MusicItem; width: number; aspect: number; menu: ReturnType<typeof useMenuTrigger>; onPlay?: (() => void) | undefined }) {
+function LockupArtwork({ item, width, aspect, sourceAspect, menu, onPlay }: {
+  item: MusicItem;
+  width: number;
+  aspect: number;
+  sourceAspect?: number;
+  menu: ReturnType<typeof useMenuTrigger>;
+  onPlay?: () => void;
+}) {
   const href = hrefFor(item);
   return (
     <div className="group/art relative rounded-artwork-md">
-      <Artwork src={item.thumbnail} displayWidth={width} aspect={aspect} radius="var(--radius-artwork-medium)" />
+      <Artwork
+        src={item.thumbnail}
+        displayWidth={width}
+        aspect={aspect}
+        sourceAspect={sourceAspect}
+        radius="var(--radius-artwork-medium)"
+      />
       {href ? (
         <PrefetchLink to={href} className={overlayLink} aria-label={item.title} />
       ) : (
@@ -92,7 +106,7 @@ export function SquareLockup({ item, width = 220, aspect = 1, onPlay }: { item: 
   const menu = useMenuTrigger();
   return (
     <div className={lockup} onContextMenu={isPlayable(item) ? menu.onContextMenu : undefined}>
-      <LockupArtwork item={item} width={width} aspect={aspect} menu={menu} onPlay={onPlay} />
+      <LockupArtwork item={item} width={width} aspect={aspect} sourceAspect={1} menu={menu} onPlay={onPlay} />
       <div className={caption}>
         <div className={title}>
           {href ? (
@@ -139,18 +153,17 @@ export function CircleLockup({ item, width = 160 }: { item: MusicItem; width?: n
   );
 }
 
-/** A song row inside a shelf (report §2, track lockup): 40px art, title, byline. */
+/** A song row inside a shelf (report §2, track lockup): artwork, title, byline. */
 export function TrackLockup({ item, onPlay }: { item: MusicItem; onPlay?: () => void }) {
   const play = onPlay ?? (() => playTrack(item));
   const menu = useMenuTrigger();
   return (
-    // 52px art column (40 + 12 gap), content, menu; 55px tall.
     <div
-      className="group/track grid h-[55px] grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-x-3 py-[7.5px] pr-3.5 pl-0"
+      className={`group/track ${shelfTrackRow}`}
       onContextMenu={isPlayable(item) ? menu.onContextMenu : undefined}
     >
-      <button className="group/art relative w-10 rounded-artwork-sm" aria-label={`Play ${item.title}`} onClick={play}>
-        <Artwork src={item.thumbnail} displayWidth={40} radius="var(--radius-artwork-small)" />
+      <button className="group/art relative w-(--track-art-size) rounded-artwork-sm" aria-label={`Play ${item.title}`} onClick={play}>
+        <Artwork src={item.thumbnail} displayWidth={36} radius="var(--radius-artwork-small)" />
         <span
           className="absolute inset-0 grid place-items-center rounded-[inherit] bg-lockup-hover text-white opacity-0 transition-opacity duration-100 ease-in group-hover/track:opacity-100 group-focus-visible/art:opacity-100"
           aria-hidden="true"

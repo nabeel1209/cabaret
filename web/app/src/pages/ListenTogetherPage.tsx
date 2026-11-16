@@ -1,23 +1,24 @@
 import { useQuery } from '@tanstack/react-query';
-import { Check, Copy, Crown, LogOut, UserMinus } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Crown, LogOut, UserMinus } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
 import { Tooltip } from '@/components/Tooltip';
 import { useSignedIn } from '@/data/music/queries';
-import { cleanCode, inviteUrl } from '@/party/invite';
+import { cleanCode } from '@/party/invite';
 import {
   controlsLocked,
   DEFAULT_SERVER,
   messageOf,
   party,
-  partyServer,
   previewParty,
   savePartySettings,
   useParty,
   usePartySettings,
 } from '@/party/listenTogether';
 import { PartyAvatar } from '@/party/PartyAvatar';
+import { PartyInviteControls } from '@/party/PartyInviteControls';
+import { DEFAULT_PARTY_SIZE, PartySizeSelect } from '@/party/PartySizeSelect';
 import { usePartyMembership } from '@/party/useParty';
 import { usePlayer } from '@/state/player';
 import { Toggle } from './IntegrationSettings';
@@ -31,6 +32,23 @@ const rowAction = 'compact-action';
 const invite = 'flex flex-col items-center gap-2.5 settings-group px-4 py-7 text-center';
 const inviteCode = 'type-[700_40px/48px] tracking-[0.18em]';
 type Membership = ReturnType<typeof usePartyMembership>;
+
+function PartySize({ value, minimum = 2, disabled, onChange }: {
+  value: number;
+  minimum?: number;
+  disabled: boolean;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <label className={settingsUi.controlRow}>
+      <span className={settingsUi.rowText}>
+        <span>Maximum participants</span>
+        <span className={settingsUi.rowDetail}>Includes the host’s device.</span>
+      </span>
+      <PartySizeSelect value={value} minimum={minimum} disabled={disabled} onChange={onChange} />
+    </label>
+  );
+}
 
 /**
  * Listen Together (ListenTogetherScreen on the phone): start a party or join
@@ -56,7 +74,7 @@ export default function ListenTogetherPage() {
       <PageHeader title="Listen Together" />
       <div className={state.code ? "mx-(--body-gutter)" : settingsUi.body}>
         {state.code ? (
-          <InParty membership={membership} />
+          <InParty code={state.code} membership={membership} />
         ) : inviteCode ? (
           <InviteCard code={inviteCode} server={inviteServer} signedIn={signedIn} membership={membership} />
         ) : (
@@ -80,22 +98,24 @@ function SignInFirst() {
 function StartOrJoin({ signedIn, membership }: { signedIn: boolean; membership: Membership }) {
   const navigate = useNavigate();
   const [code, setCode] = useState('');
+  const [maxMembers, setMaxMembers] = useState(DEFAULT_PARTY_SIZE);
   const settings = usePartySettings();
   const autoplay = usePlayer((s) => s.autoplay);
 
   return (
     <>
       <p className={lede}>
-        Listen to the same music at the same moment with up to five devices. Anyone in the party can play, pause and skip.
+        Listen together on up to 10 devices. Anyone in the party can play, pause and skip unless the host limits playback controls.
       </p>
       {!signedIn && <SignInFirst />}
       <section className={settingsUi.group}>
+        <PartySize value={maxMembers} disabled={membership.busy} onChange={setMaxMembers} />
         <div className={settingsUi.row}>
           <span className={settingsUi.rowText}>
             <span>Start a Party</span>
             <span className={settingsUi.rowDetail}>Whatever you’re playing comes with you.</span>
           </span>
-          <button className={rowAction} disabled={!signedIn || membership.busy} onClick={() => membership.submit({ type: 'start', autoplayEnabled: autoplay })}>
+          <button className={rowAction} disabled={!signedIn || membership.busy} onClick={() => membership.submit({ type: 'start', autoplayEnabled: autoplay, maxMembers })}>
             {membership.busy ? 'Please wait…' : 'Start'}
           </button>
         </div>
@@ -187,43 +207,29 @@ function InviteCard({ code, server, signedIn, membership }: { code: string; serv
   );
 }
 
-function InParty({ membership }: { membership: Membership }) {
+function InParty({ code, membership }: { code: string; membership: Membership }) {
   const state = useParty();
   const navigate = useNavigate();
-  const [copied, setCopied] = useState(false);
   const isHost = state.you?.isHost === true;
   const locked = controlsLocked(state);
-  const link = inviteUrl(state.code!, partyServer(), location.origin);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(t);
-  }, [copied]);
-
-  const status =
-    state.connection === 'live'
-      ? state.clockSynced
-        ? `In sync · ${state.roundTripMs} ms round trip`
-        : 'Measuring the clock…'
-      : state.connection === 'connecting'
-        ? 'Reconnecting…'
-        : 'Offline';
 
   return (
     <>
-      <div className="settings-group flex flex-col items-start gap-2 px-6 py-5">
-        <p className="type-callout-emphasized text-key">Your party code</p>
-        <p className="type-header-emphasized">{state.code}</p>
-        <p className={settingsUi.footer}>{status}</p>
+      <section aria-label="Party invitation" className="settings-group flex items-center justify-between gap-2 px-(--panel-padding) py-3">
+        <div className="flex min-w-0 flex-col gap-2">
+          <h2 className="type-title-3-emphasized">Your party code</h2>
+          <PartyInviteControls key={code} code={code} />
+        </div>
         <button
-          className="primary-action"
-          onClick={() => void navigator.clipboard.writeText(link).then(() => setCopied(true))}
-          title={link}
+          type="button"
+          className="inline-flex min-h-(--compact-control-height) shrink-0 items-center gap-1.5 rounded-artwork-sm px-2 type-body-emphasized text-red hover:bg-quaternary disabled:opacity-45"
+          disabled={membership.busy}
+          onClick={() => membership.submit({ type: 'leave' }, () => navigate('/settings/listen-together'))}
         >
-          {copied ? <Check size={15} /> : <Copy size={15} />}
-          {copied ? 'Copied' : 'Copy Invite Link'}
+          <LogOut size={15} aria-hidden="true" />
+          Leave Party
         </button>
-      </div>
+      </section>
 
       <div className="settings-columns mt-6">
         <div className="min-w-0">
@@ -257,6 +263,14 @@ function InParty({ membership }: { membership: Membership }) {
         <div className="min-w-0">
           <h2 className={settingsUi.sectionHeader}>Party</h2>
           <section className={settingsUi.group}>
+            {isHost && (
+              <PartySize
+                value={state.maxMembers}
+                minimum={state.members.length}
+                disabled={state.connection !== 'live' || membership.busy}
+                onChange={party.setMaxMembers}
+              />
+            )}
             <Toggle
               label="AutoPlay"
               detail="Keep the party going with similar music when the queue runs out."
@@ -294,10 +308,6 @@ function InParty({ membership }: { membership: Membership }) {
             </>
           )}
 
-          <button className="mx-4 mt-6 inline-flex items-center gap-1.5 type-body-emphasized text-red disabled:opacity-45" disabled={membership.busy} onClick={() => membership.submit({ type: 'leave' }, () => navigate('/settings/listen-together'))}>
-            <LogOut size={15} />
-            Leave Party
-          </button>
         </div>
       </div>
     </>

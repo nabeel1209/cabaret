@@ -4,7 +4,7 @@ import { createParty, joinParty, leaveParty } from './listenTogether';
 export { controlsLocked, useParty } from './listenTogether';
 
 type MembershipAction =
-  | { type: 'start'; autoplayEnabled: boolean }
+  | { type: 'start'; autoplayEnabled: boolean; maxMembers?: number }
   | { type: 'join'; code: string; server: string | null }
   | { type: 'leave' };
 
@@ -18,7 +18,7 @@ export function usePartyMembership() {
     mutationFn: async (action: MembershipAction) => {
       switch (action.type) {
         case 'start':
-          await createParty({ autoplayEnabled: action.autoplayEnabled });
+          await createParty({ autoplayEnabled: action.autoplayEnabled, maxMembers: action.maxMembers });
           break;
         case 'join':
           await joinParty(action.code, action.server);
