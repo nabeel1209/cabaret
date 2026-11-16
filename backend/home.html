@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="BitChord Listen Together backend">
+  <meta name="color-scheme" content="dark">
+  <!-- Lucide Users icon, matching the Listen Together settings icon in the web app. -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20width%3D%2224%22%20height%3D%2224%22%20rx%3D%226%22%20fill%3D%22%232449b5%22%2F%3E%3Cg%20transform%3D%22translate%284.5%204.5%29%20scale%28.625%29%22%20fill%3D%22none%22%20stroke%3D%22white%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M16%2021v-2a4%204%200%200%200-4-4H6a4%204%200%200%200-4%204v2%22%2F%3E%3Cpath%20d%3D%22M16%203.128a4%204%200%200%201%200%207.744%22%2F%3E%3Cpath%20d%3D%22M22%2021v-2a4%204%200%200%200-3-3.87%22%2F%3E%3Ccircle%20cx%3D%229%22%20cy%3D%227%22%20r%3D%224%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
+  <title>BitChord — Listen Together</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #f4f6fa; background: #171b22; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; }
+    .wrap { width: min(1120px, calc(100% - 48px)); margin: auto; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 28px 0; border-bottom: 1px solid #344052; }
+    .brand { font-size: 1.15rem; font-weight: 750; letter-spacing: -.04em; }
+    .brand span { color: #a7c5ff; }
+    .tag, .eyebrow, .label { color: #b3becf; font-size: .75rem; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; }
+    main { min-height: calc(100vh - 150px); display: grid; grid-template-columns: 1.2fr .8fr; gap: 80px; align-items: center; padding: 80px 0; }
+    .eyebrow { color: #a7c5ff; display: flex; align-items: center; gap: 10px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #a7c5ff; }
+    h1 { font-size: clamp(3.2rem, 7vw, 6.2rem); line-height: .99; letter-spacing: -.065em; margin: 24px 0; max-width: 650px; }
+    .intro { color: #b3becf; font-size: 1.1rem; line-height: 1.65; max-width: 480px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 34px; }
+    a { color: inherit; }
+    .button { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 20px; border: 1px solid #52627a; text-decoration: none; font-size: .9rem; font-weight: 650; border-radius: 1000px; transition: transform .18s, background .18s; }
+    .button:hover { transform: translateY(-2px); background: #304461; }
+    .button.primary { background: #a7c5ff; border-color: #a7c5ff; color: #101f3b; }
+    .button.primary:hover { background: #c1d5ff; }
+    .button:focus-visible { outline: 2px solid #a7c5ff; outline-offset: 4px; }
+    .panel { background: #232c3a; border: 1px solid #435168; border-radius: 20px; padding: 32px; }
+    .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 28px; border-bottom: 1px solid #435168; }
+    .panel-head strong { font-size: 1rem; }
+    .status { color: #a7c5ff; font-size: .8rem; }
+    .metric { display: flex; justify-content: space-between; align-items: end; padding: 26px 0; border-bottom: 1px solid #435168; }
+    .metric strong { font-size: 2.5rem; line-height: 1; font-weight: 500; letter-spacing: -.05em; }
+    .metric.time strong { font-size: clamp(1.1rem, 2vw, 1.55rem); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+    .note { color: #b3becf; font-size: .85rem; line-height: 1.5; margin: 24px 0 0; }
+    footer { border-top: 1px solid #344052; padding: 24px 0; color: #b3becf; font-size: .8rem; }
+    @media (max-width: 700px) { .wrap { width: min(100% - 36px, 1120px); } .tag { display: none; } main { grid-template-columns: 1fr; gap: 44px; padding: 64px 0; } .panel { padding: 24px; } }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  </style>
+</head>
+<body>
+  <header class="wrap"><div class="brand">Bit<span>Chord</span></div><div class="tag">Listen Together / Backend</div></header>
+  <main class="wrap">
+    <section>
+      <div class="eyebrow"><span class="dot" aria-hidden="true"></span> Listen Together</div>
+      <h1>Music is better together.</h1>
+      <p class="intro">The service that keeps BitChord listening sessions in sync, wherever everyone is.</p>
+      <div class="actions"><a class="button primary" href="/healthz">Check service health ↗</a><a class="button" href="/api/stats/live">View live stats ↗</a></div>
+    </section>
+    <section class="panel" aria-label="Current sessions">
+      <div class="panel-head"><strong>Session overview</strong><span class="status">● Service responding</span></div>
+      <div class="metric"><span class="label">Active parties</span><strong>{{.Parties}}</strong></div>
+      <div class="metric"><span class="label">Party members</span><strong>{{.Members}}</strong></div>
+      <div class="metric time"><span class="label">Response time</span><strong id="response-time" aria-live="polite">Measuring…</strong></div>
+      <p class="note">Response time is measured from your browser. Refresh this page for the latest snapshot.</p>
+    </section>
+  </main>
+  <footer><div class="wrap">BitChord &nbsp; / &nbsp; Listen Together</div></footer>
+  <script>
+    (async () => {
+      const display = document.getElementById('response-time');
+      const started = performance.now();
+      try {
+        const response = await fetch('/healthz', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+        if (!response.ok) throw new Error('Health check failed');
+        display.textContent = `${Math.round(performance.now() - started)} ms`;
+      } catch {
+        display.textContent = 'Unavailable';
+      }
+    })();
+  </script>
+</body>
+</html>

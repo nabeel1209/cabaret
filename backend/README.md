@@ -113,6 +113,7 @@ matching Kotlin's naming keeps `@SerialName` off every field.
 
 | | |
 |---|---|
+| `GET /` | Browser home page with a session snapshot; returns the existing service JSON when HTML is not requested. |
 | `GET /healthz` | Render's health check. |
 | `GET /api/time` | `{"serverMs":…}` — a clock sample before the socket exists. |
 | `POST /api/parties` | Create a party and join it as host. Body: `userId`, `deviceId`, `displayName`, `avatarUrl?`. → `201` with `code`, `token`, `you`, `party`. Creation is capped per IP and by the service-wide party limit. |

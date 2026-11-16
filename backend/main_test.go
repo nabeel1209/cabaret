@@ -732,3 +732,20 @@ func TestWebSocketTokenAsSubprotocol(t *testing.T) {
 		t.Fatalf("expected 401 for a wrong subprotocol token, got %v", err)
 	}
 }
+
+func TestRootContentNegotiation(t *testing.T) {
+	for _, tc := range []struct{ accept, contentType, body string }{
+		{"text/html,application/xhtml+xml", "text/html", "Response time"},
+		{"application/json", "application/json", "bitchord-listen-together"},
+		{"", "application/json", "bitchord-listen-together"},
+		{"text/html;q=0.000,application/json", "application/json", "bitchord-listen-together"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Accept", tc.accept)
+		res := httptest.NewRecorder()
+		handleRoot(res, req)
+		if res.Code != http.StatusOK || !strings.HasPrefix(res.Header().Get("Content-Type"), tc.contentType) || !strings.Contains(res.Body.String(), tc.body) {
+			t.Errorf("Accept %q: status %d, content type %q, body %q", tc.accept, res.Code, res.Header().Get("Content-Type"), res.Body.String())
+		}
+	}
+}

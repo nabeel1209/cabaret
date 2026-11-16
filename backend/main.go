@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -245,17 +247,51 @@ func parseSocketToken(r *http.Request) string {
 
 // REST Handlers
 
+//go:embed home.html
+var homeHTML string
+
+var homeTemplate = template.Must(template.New("home").Parse(homeHTML))
+
 func handleRoot(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
 		http.NotFound(w, r)
 		return
 	}
+	w.Header().Add("Vary", "Accept")
+	if acceptsHTML(r.Header.Get("Accept")) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if err := homeTemplate.Execute(w, struct{ Members, Parties int }{store.MemberCount(), store.Len()}); err != nil {
+			log.Printf("render home: %v", err)
+		}
+		return
+	}
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
-		"service":    "bitchord-listen-together",
-		"members":    store.MemberCount(),
-		"parties":    store.Len(),
-		"serverMs":   clock.NowMs(),
+		"service":  "bitchord-listen-together",
+		"members":  store.MemberCount(),
+		"parties":  store.Len(),
+		"serverMs": clock.NowMs(),
 	})
+}
+
+// Browsers explicitly request HTML; clients without that preference retain the JSON response.
+func acceptsHTML(accept string) bool {
+	for _, item := range strings.Split(accept, ",") {
+		parts := strings.Split(item, ";")
+		if !strings.EqualFold(strings.TrimSpace(parts[0]), "text/html") {
+			continue
+		}
+		for _, param := range parts[1:] {
+			key, value, ok := strings.Cut(strings.TrimSpace(param), "=")
+			if ok && strings.EqualFold(strings.TrimSpace(key), "q") {
+				quality, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+				if err != nil || quality <= 0 {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return false
 }
 
 func handleHealthz(w http.ResponseWriter, r *http.Request) {
