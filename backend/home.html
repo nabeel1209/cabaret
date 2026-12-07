@@ -5,17 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Cabaret synchronization backend for Listen Together and Watch Together">
   <meta name="color-scheme" content="dark">
-  <!-- Lucide Users icon, matching the Listen Together settings icon in the web app. -->
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20width%3D%2224%22%20height%3D%2224%22%20rx%3D%226%22%20fill%3D%22%232449b5%22%2F%3E%3Cg%20transform%3D%22translate%284.5%204.5%29%20scale%28.625%29%22%20fill%3D%22none%22%20stroke%3D%22white%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M16%2021v-2a4%204%200%200%200-4-4H6a4%204%200%200%200-4%204v2%22%2F%3E%3Cpath%20d%3D%22M16%203.128a4%204%200%200%201%200%207.744%22%2F%3E%3Cpath%20d%3D%22M22%2021v-2a4%204%200%200%200-3-3.87%22%2F%3E%3Ccircle%20cx%3D%229%22%20cy%3D%227%22%20r%3D%224%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
-  <title>Cabaret — Listen Together</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=stage">
+  <title>Cabaret Backend</title>
   <style>
     :root { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #f4f6fa; background: #171b22; }
     * { box-sizing: border-box; }
     body { margin: 0; min-height: 100vh; }
     .wrap { width: min(1120px, calc(100% - 48px)); margin: auto; }
     header { display: flex; align-items: center; justify-content: space-between; padding: 28px 0; border-bottom: 1px solid #344052; }
-    .brand { font-size: 1.15rem; font-weight: 750; letter-spacing: -.04em; }
-    .brand span { color: #a7c5ff; }
+    .brand { display: flex; align-items: center; gap: 10px; font-size: 1.15rem; font-weight: 750; letter-spacing: -.04em; }
     .tag, .eyebrow, .label { color: #b3becf; font-size: .75rem; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; }
     main { min-height: calc(100vh - 150px); display: grid; grid-template-columns: 1.2fr .8fr; gap: 80px; align-items: center; padding: 80px 0; }
     .eyebrow { color: #a7c5ff; display: flex; align-items: center; gap: 10px; }
@@ -43,7 +41,7 @@
   </style>
 </head>
 <body>
-  <header class="wrap"><div class="brand">Cab<span>aret</span></div><div class="tag">Cabaret Backend</div></header>
+  <header class="wrap"><div class="brand"><img src="/favicon.svg?v=stage" alt="" width="32" height="32">Cabaret</div><div class="tag">Cabaret Backend</div></header>
   <main class="wrap">
     <section>
       <div class="eyebrow"><span class="dot" aria-hidden="true"></span> Listen Together</div>

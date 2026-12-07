@@ -16,7 +16,7 @@ export function MobileTopBar({ hideQueue = false }: { hideQueue?: boolean }) {
         <Menu size={20} strokeWidth={2} />
       </button>
       <PrefetchLink to="/home" className="inline-flex items-center gap-1.5 justify-self-center type-[700_16px/20px]" aria-label="Cabaret, Home">
-        <LogoMark size={20} className="text-primary" />
+        <LogoMark size={20} />
         <span>Cabaret</span>
       </PrefetchLink>
       {!hideQueue && <button className="grid size-11 place-items-center rounded-full bg-quinary text-key aria-pressed:text-key" aria-label="Up Next" aria-pressed={queueOpen} onClick={() => toggleSidePanel('up-next')}>

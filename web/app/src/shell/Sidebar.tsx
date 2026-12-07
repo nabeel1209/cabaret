@@ -198,7 +198,7 @@ export function Sidebar() {
         <div className="flex h-13 shrink-0 items-center justify-between gap-2 px-3 sidebar-collapsed:justify-center sidebar-collapsed:px-2">
           <PrefetchLink to="/home" className="inline-flex min-w-0 items-center gap-2 rounded-[6px] ps-2 focus-visible:bg-quinary sidebar-collapsed:hidden" aria-label="Cabaret, Home" data-tooltip="Cabaret Home" onClick={close}>
             {/* White on dark, as Apple's own wordmark; it follows the label colour so it stays visible in light. */}
-            <LogoMark size={24} className="text-primary" />
+            <LogoMark size={24} />
             <span className="truncate type-[700_18px/22px] tracking-[-0.01em]">Cabaret</span>
           </PrefetchLink>
           <button

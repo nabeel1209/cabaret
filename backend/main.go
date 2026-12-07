@@ -57,6 +57,10 @@ func main() {
 
 	// REST endpoints
 	mux.HandleFunc("GET /{$}", handleRoot)
+	mux.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/svg+xml")
+		_, _ = w.Write(faviconSVG)
+	})
 	mux.HandleFunc("GET /healthz", handleHealthz)
 	mux.HandleFunc("GET /api/time", handleTime)
 	mux.HandleFunc("GET /api/spotify/playlists/{id}", handlePublicSpotifyPlaylist)
@@ -250,6 +254,9 @@ func parseSocketToken(r *http.Request) string {
 
 //go:embed home.html
 var homeHTML string
+
+//go:embed favicon.svg
+var faviconSVG []byte
 
 var homeTemplate = template.Must(template.New("home").Parse(homeHTML))
 
@@ -653,6 +660,7 @@ var inviteTemplate = template.Must(template.New("invite").Parse(`<!DOCTYPE html>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>BitChord Listen Together - Party {{.Code}}</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=stage">
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
