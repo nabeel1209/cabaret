@@ -2,7 +2,6 @@ import { Maximize2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import losslessIcon from '@/assets/lossless.svg';
-import { LogoMark } from '@/components/icons/LogoMark';
 import { ExplicitBadge } from '@/components/music/ExplicitBadge';
 import { VideoSurface } from '@/components/music/VideoSurface';
 import { albumHref, artistHref } from '@/components/music/links';
@@ -108,8 +107,8 @@ export function Lcd({ message }: { message: string | null }) {
 
   if (!nowPlaying) {
     return (
-      <div className="grid h-full place-items-center text-tertiary">
-        <LogoMark size={26} />
+      <div className="grid h-full place-items-center text-secondary">
+        <span className="type-callout-medium">Nothing playing</span>
       </div>
     );
   }
@@ -119,19 +118,19 @@ export function Lcd({ message }: { message: string | null }) {
   const album = track?.album ?? null;
   return (
     <div
-      className={`group/lcd relative grid h-full items-center gap-x-2 pb-1.5 ${video ? 'grid-cols-[60px_minmax(0,1fr)]' : 'grid-cols-[34px_minmax(0,1fr)]'}`}
+      className={`group/lcd grid h-full grid-rows-[minmax(0,1fr)_14px] items-center gap-x-2 pt-1.5 ${video ? 'grid-cols-[52px_minmax(0,1fr)]' : 'grid-cols-[32px_minmax(0,1fr)]'}`}
     >
       {/* As Apple's: the artwork opens the full-screen player, with an expand glyph on hover. */}
       <button
         // A music video plays here in small, at 16:9.
-        className={`group/art relative block h-[34px] overflow-hidden rounded-[6px] bg-joe p-0 transition-[filter,opacity] ${video ? 'w-[60px] bg-black' : 'w-[34px]'}`}
+        className={`group/art relative block overflow-hidden rounded-[6px] p-0 transition-[filter,opacity] ${video ? 'aspect-video w-[52px] bg-black' : 'size-8 bg-joe'}`}
         aria-label="Open full screen player"
         onClick={() => openFullScreen(true)}
       >
         {nowPlaying.artworkUrl && (
           <img
             key={nowPlaying.artworkUrl}
-            src={sizedArtwork(nowPlaying.artworkUrl, 34)}
+            src={sizedArtwork(nowPlaying.artworkUrl, 40)}
             alt=""
             referrerPolicy="no-referrer"
             decoding="async"
@@ -206,9 +205,9 @@ const time =
 function Progress() {
   const { bar, elapsed, remaining, dragging, disabled, handlers } = useScrubber();
   return (
-    // The hit area: taller than the 2px line it carries.
+    // The line's bottom inset matches the space above the artwork. The taller seek target stays clear of it.
     <div
-      className="group/scrub absolute inset-x-0 bottom-0 h-3.5 cursor-pointer touch-none aria-disabled:cursor-default"
+      className="group/scrub relative col-span-full self-stretch cursor-pointer touch-none aria-disabled:cursor-default"
       aria-disabled={disabled || undefined}
       data-scrubber
       data-dragging={dragging || undefined}
@@ -217,11 +216,11 @@ function Progress() {
       <span ref={elapsed} className={`${time} left-0`} />
       <span ref={remaining} className={`${time} right-0`} />
       <div
-        className="absolute inset-x-0 bottom-1.5 h-0.5 overflow-hidden rounded-[1px] bg-quaternary transition-[height,left,right] duration-100 ease-in group-hover/scrub:bottom-[5px] group-hover/scrub:h-1 group-data-dragging/scrub:bottom-[5px] group-data-dragging/scrub:h-1"
+        className="absolute inset-x-0 bottom-1.5 h-0.5 overflow-hidden rounded-[1px] bg-quaternary transition-[height,bottom] duration-100 ease-in group-hover/scrub:bottom-1.25 group-hover/scrub:h-1 group-data-dragging/scrub:bottom-1.25 group-data-dragging/scrub:h-1"
         aria-hidden="true"
       >
         <MixWindowHighlight />
-        <div ref={bar} className="relative size-full origin-left scale-x-(--progress) bg-secondary [--progress:0]" />
+        <div ref={bar} className="relative size-full origin-left scale-x-(--progress) bg-key [--progress:0]" />
       </div>
     </div>
   );

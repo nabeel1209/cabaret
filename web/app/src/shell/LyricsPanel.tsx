@@ -1,7 +1,7 @@
 // Registers <am-lyrics>.
 import '@uimaxbai/am-lyrics/am-lyrics.js';
-import { Check, ChevronDown, Loader2, Minus, Settings2 } from 'lucide-react';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Check, ChevronDown, Loader2, LocateFixed, Minus, Settings2 } from 'lucide-react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useCanvas } from '@/data/spotify/canvas';
 import { getBridge } from '@/extension/bridge';
 import { Menu, MenuHeader, MenuItem, MenuSeparator, useMenuTrigger } from '@/components/Menu';
@@ -22,7 +22,12 @@ type AmLyricsElement = HTMLElement & {
   noBlur: boolean;
   fontFamily?: string;
   updateComplete?: Promise<unknown>;
+  // am-lyrics also clears its manual-scroll timeout when it scrolls to this line.
+  scrollToActiveLineYouLy: (line: HTMLElement, forceScroll: boolean) => void;
+  handleUserScroll: () => void;
 };
+
+const LYRIC_SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 
 /**
  * am-lyrics' own footer offers to fetch from its own providers; ours decide
@@ -64,6 +69,27 @@ function useLyricFont(): boolean {
   return ready;
 }
 
+function lyricAtPlayback(container: HTMLElement, time: number): HTMLElement | undefined {
+  const active = container.querySelector<HTMLElement>('.lyrics-line[aria-current="true"], .lyrics-gap.active');
+  if (active) return active;
+  const lines = container.querySelectorAll<HTMLElement>('.lyrics-line:not(.lyrics-gap)');
+  let target = lines[0];
+  // Between phrases, use the previous line, or the first before singing begins.
+  for (const line of lines) {
+    if (Number(line.dataset.startTime) > time) break;
+    target = line;
+  }
+  return target;
+}
+
+function isAwayFromLyric(container: HTMLElement, target: HTMLElement): boolean {
+  const padding = getComputedStyle(container).getPropertyValue('--lyrics-scroll-padding-top').trim() || '12%';
+  const value = Number.parseFloat(padding) || 0;
+  const inset = padding.endsWith('%') ? container.clientHeight * value / 100 : value;
+  const top = Math.min(Math.max(0, target.offsetTop - inset), Math.max(0, container.scrollHeight - container.clientHeight));
+  return Math.abs(container.scrollTop - top) > 24;
+}
+
 // Keep inactive text readable and mark the line at the actual playback time.
 const LYRIC_CONTRAST = `
   :host {
@@ -71,6 +97,10 @@ const LYRIC_CONTRAST = `
     --am-lyrics-highlight-surface: var(--lyrics-hover);
   }
   .lyrics-container .lyrics-line:not(.lyrics-gap) { opacity: 1 !important; }
+  .lyrics-container:focus-visible {
+    outline: 2px solid var(--lyrics-text);
+    outline-offset: -2px;
+  }
   /* Switch text and surface colors together when the theme or Canvas changes. */
   .lyrics-container .lyrics-line:not(.lyrics-gap) .lyrics-syllable,
   .lyrics-container .lyrics-line:not(.lyrics-gap) .lyrics-syllable span.char {
@@ -111,9 +141,13 @@ const FULL_SIZE =
  * dates readings by sample time" lesson. No React state per frame: the time is
  * written straight onto the element.
  */
-function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
+function LyricsView({ ttml, full, synced }: { ttml: string; full: boolean; synced: boolean }) {
+  const id = useId();
   const host = useRef<HTMLDivElement>(null);
   const element = useRef<AmLyricsElement | null>(null);
+  const syncButton = useRef<HTMLButtonElement>(null);
+  const [canSync, setCanSync] = useState(false);
+  const [syncCount, setSyncCount] = useState(0);
   const deck = usePlayer((s) => s.deck);
   const mixing = usePlayer((s) => s.mixing);
   const videoId = usePlayer((s) => s.nowPlaying?.videoId);
@@ -129,7 +163,7 @@ function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
     el.autoScroll = true;
     el.noBlur = true;
     el.fontFamily = LYRIC_FONT;
-    el.className = 'block min-h-0 flex-1 overflow-hidden [--am-lyrics-highlight-color:var(--lyrics-text)]';
+    el.className = 'block min-h-0 flex-1 overflow-hidden [--am-lyrics-highlight-color:var(--keyColor)]';
     el.toggleAttribute('data-full', full);
     const onLineClick = (event: Event) => {
       const timestamp = (event as CustomEvent<{ timestamp: number }>).detail?.timestamp;
@@ -138,19 +172,52 @@ function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
     el.addEventListener('line-click', onLineClick);
     host.current?.append(el);
     element.current = el;
+    let container: HTMLElement | null = null;
+    let scrollModeObserver: MutationObserver | undefined;
+    let currentLyricObserver: MutationObserver | undefined;
+    const checkScrollPosition = () => {
+      if (!container || !synced) return;
+      const target = container.classList.contains('user-scrolling') ? lyricAtPlayback(container, el.currentTime) : undefined;
+      const away = !!target && isAwayFromLyric(container, target);
+      if (!away && document.activeElement === syncButton.current) container.focus({ preventScroll: true });
+      setCanSync(away);
+    };
+    const onScrollKey = (event: KeyboardEvent) => {
+      if (event.target !== container || event.altKey || event.ctrlKey || event.metaKey || !LYRIC_SCROLL_KEYS.has(event.key)) return;
+      // Keep native scrolling on Space while bypassing the player's Space shortcut.
+      if (event.key === ' ') event.stopPropagation();
+      el.handleUserScroll();
+    };
     void Promise.resolve(el.updateComplete).then(() => {
       const root = el.shadowRoot;
-      if (!root) return;
+      if (!el.isConnected || !root) return;
       const sheet = new CSSStyleSheet();
       sheet.replaceSync(HIDE_FOOTER + LYRIC_CONTRAST + FULL_SIZE);
       root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+      container = root.querySelector<HTMLElement>('.lyrics-container');
+      if (container) {
+        container.tabIndex = 0;
+        container.addEventListener('keydown', onScrollKey);
+        if (synced) {
+          container.addEventListener('scroll', checkScrollPosition, { passive: true });
+          scrollModeObserver = new MutationObserver(checkScrollPosition);
+          scrollModeObserver.observe(container, { attributes: true, attributeFilter: ['class'] });
+          currentLyricObserver = new MutationObserver(checkScrollPosition);
+          currentLyricObserver.observe(container, { subtree: true, attributes: true, attributeFilter: ['aria-current'] });
+          checkScrollPosition();
+        }
+      }
     });
     return () => {
+      container?.removeEventListener('keydown', onScrollKey);
+      container?.removeEventListener('scroll', checkScrollPosition);
+      scrollModeObserver?.disconnect();
+      currentLyricObserver?.disconnect();
       el.removeEventListener('line-click', onLineClick);
       el.remove();
       element.current = null;
     };
-    // Mounted once; a new provider's TTML is handed over below.
+    // Mounted once per track and provider; updates to the TTML are handed over below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -221,7 +288,40 @@ function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
     };
   }, [deck, videoId, ttml, mixing]);
 
-  return <div ref={host} className="flex min-h-0 flex-1" />;
+  function syncLyrics() {
+    const el = element.current;
+    const container = el?.shadowRoot?.querySelector<HTMLElement>('.lyrics-container');
+    if (!el || !container) return;
+    const target = lyricAtPlayback(container, el.currentTime);
+    if (!target) return;
+    el.scrollToActiveLineYouLy(target, true);
+    if (document.activeElement === syncButton.current) container.focus({ preventScroll: true });
+    setCanSync(false);
+    setSyncCount((count) => count + 1);
+  }
+
+  return (
+    <div className="relative flex min-h-0 flex-1">
+      {synced && canSync && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-1 flex justify-center">
+          <button
+            ref={syncButton}
+            type="button"
+            className="lyrics-toolbar-button lyrics-return-button pointer-events-auto gap-1.5 px-4 type-body-emphasized"
+            aria-controls={id}
+            onClick={syncLyrics}
+          >
+            <LocateFixed size={16} aria-hidden="true" />
+            Back to current lyric
+          </button>
+        </div>
+      )}
+      <div id={id} ref={host} className="flex min-h-0 flex-1" />
+      <span role="status" className="sr-only">
+        {syncCount > 0 && <span key={syncCount}>Lyrics synced to playback.</span>}
+      </span>
+    </div>
+  );
 }
 
 function useUngranted(): string[] {
@@ -233,7 +333,11 @@ function useUngranted(): string[] {
 const NO_STATES: Partial<Record<LyricsSourceId, SourceState>> = {};
 
 /** The provider picker: which provider these lyrics are from, and the others' answers for this track. */
-function ProviderPicker({ current, full }: { current: LyricsSourceId | null; full: boolean }) {
+function ProviderPicker({ current, full, closeButton }: {
+  current: LyricsSourceId | null;
+  full: boolean;
+  closeButton?: ReactNode;
+}) {
   const videoId = usePlayer((s) => s.nowPlaying?.videoId ?? '');
   const states = useLyricsUi((s) => s.states[videoId]) ?? NO_STATES;
   const picked = useLyricsUi((s) => s.picked[videoId]);
@@ -243,35 +347,41 @@ function ProviderPicker({ current, full }: { current: LyricsSourceId | null; ful
   const label = current ? sourceById(current)?.label : 'Lyrics';
 
   return (
-    // In full screen the picker sits quietly above the lines, shown on hover.
     <div
       className={
         full
-          ? 'flex items-center justify-between px-1 pt-2 pb-1 transition-opacity duration-200 [@media(hover:hover)]:opacity-0 group-hover/panel:opacity-100 focus-within:opacity-100'
-          : 'flex items-center justify-between px-4 pt-4 pb-1'
+          ? 'flex items-center justify-between gap-2 px-0 pt-2 pb-1'
+          : 'flex items-center justify-between gap-2 px-(--panel-padding) pt-2 pb-1'
       }
     >
       <button
-        className="inline-flex items-center gap-1 rounded-[8px] px-2 py-1 type-callout-emphasized hover:bg-(--lyrics-hover)"
+        type="button"
+        className="lyrics-toolbar-button gap-1 px-2 type-body-emphasized"
+        aria-label={current ? `Lyrics source, ${label}` : 'Lyrics source'}
         {...trigger}
       >
-        <span>{label}</span>
-        <ChevronDown size={14} />
+        <span className="lyrics-source-name truncate">{label}</span>
+        <span className="lyrics-source-short">Source</span>
+        <ChevronDown size={14} aria-hidden="true" />
       </button>
-      <button
-        className="grid size-7 place-items-center rounded-[8px] hover:bg-(--lyrics-hover)"
-        aria-label="Lyric settings"
-        onClick={() => setSettings(true)}
-      >
-        <Settings2 size={16} />
-      </button>
+      <div className="flex shrink-0 items-center gap-2">
+        <button
+          type="button"
+          className="lyrics-toolbar-button"
+          aria-label="Lyric settings"
+          onClick={() => setSettings(true)}
+        >
+          <Settings2 size={16} aria-hidden="true" />
+        </button>
+        {closeButton}
+      </div>
       {origin && (
         <Menu {...origin} placement="below-end" onClose={close} label="Lyrics provider">
           <MenuItem checked={!picked} onSelect={() => (close(), pick(videoId, null))}>
             Best available
           </MenuItem>
           <MenuSeparator />
-          <MenuHeader>Providers</MenuHeader>
+          <MenuHeader>{current ? `Lyrics from ${label}` : 'Providers'}</MenuHeader>
           {enabledSources().map((id) => {
             const state = states[id];
             return (
@@ -359,17 +469,17 @@ function CanvasBackdrop({ url }: { url: string }) {
   );
 }
 
-const panel = 'group/panel relative isolate flex min-h-0 flex-1 flex-col overflow-hidden text-(--lyrics-muted) [--lyrics-hover:color-mix(in_srgb,var(--lyrics-text)_var(--lyrics-hover-strength,8%),transparent)]';
+const panel = 'relative isolate flex min-h-0 flex-1 flex-col overflow-hidden text-(--lyrics-muted) [container:lyrics/inline-size] [--lyrics-hover:color-mix(in_srgb,var(--lyrics-text)_var(--lyrics-hover-strength,8%),transparent)]';
 // The full-screen player's column (report §7): lines 26px, then 30px from 980px, 36px from 1320px and 42px from 1680px.
 const fullSizes =
-  '[--bitchord-lyric-size:26px] min-[980px]:[--bitchord-lyric-size:30px] min-[1320px]:[--bitchord-lyric-size:36px] min-[1680px]:[--bitchord-lyric-size:42px]';
+  '[--bitchord-lyric-size:26px] min-[980px]:[--bitchord-lyric-size:30px] min-[1320px]:[--bitchord-lyric-size:48px] min-[1680px]:[--bitchord-lyric-size:52px]';
 
 /**
  * The lyrics, with their provider picker and empty states: the side panel
  * (report §7), and the right-hand column of the full-screen player, where the
- * lines are larger and the player's mesh stands in for the Canvas.
+ * lines are larger and use the theme’s playback accent.
  */
-export function LyricsPanel({ variant = 'panel' }: { variant?: 'panel' | 'full' }) {
+export function LyricsPanel({ variant = 'panel', closeButton }: { variant?: 'panel' | 'full'; closeButton?: ReactNode }) {
   const lyrics = useLyrics();
   const hasTrack = usePlayer((s) => s.nowPlaying !== null);
   const videoId = usePlayer((s) => s.nowPlaying?.videoId ?? '');
@@ -382,16 +492,16 @@ export function LyricsPanel({ variant = 'panel' }: { variant?: 'panel' | 'full' 
   const result = lyrics.data;
   const full = variant === 'full';
   const showCanvas = !full && !!canvas;
-  const surface = full ? `animate-fade-in px-2.5 ${fullSizes}` : showCanvas ? 'bg-[#161618]' : 'bg-page';
+  const surface = full ? `animate-fade-in px-2.5 ${fullSizes}` : showCanvas ? 'bg-[#161618]' : '';
   const empty = full
     ? 'flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center type-title-3'
     : 'flex flex-1 flex-col items-center justify-center gap-2 px-6 pb-20 text-center type-[400_12px/16px]';
   const emptyTitle = full ? 'type-title-1-emphasized text-(--lyrics-text)' : 'type-[600_12px/16px] text-(--lyrics-text)';
 
   return (
-    <div className={`${panel} ${surface}`} data-lyrics-backdrop={full || showCanvas || undefined}>
+    <div className={`${panel} ${surface}`} data-lyrics-backdrop={showCanvas || undefined}>
       {showCanvas && <CanvasBackdrop url={canvas} />}
-      <ProviderPicker current={result?.source ?? null} full={full} />
+      <ProviderPicker current={result?.source ?? null} full={full} closeButton={closeButton} />
       {/* Only worth raising when nothing was found: then the hosts behind the extension might have it. */}
       {ungranted.length > 0 && !result && !lyrics.isFetching && <PermissionNotice origins={ungranted} />}
       {!hasTrack ? (
@@ -404,7 +514,7 @@ export function LyricsPanel({ variant = 'panel' }: { variant?: 'panel' | 'full' 
           <Loader2 size={20} className="animate-spin" />
         </div>
       ) : result ? (
-        <LyricsView ttml={result.ttml} full={full} />
+        <LyricsView key={`${videoId}:${result.source}:${result.synced}`} ttml={result.ttml} full={full} synced={result.synced} />
       ) : picked ? (
         <div className={empty}>
           <p className={emptyTitle}>Not on {sourceById(picked)?.label ?? 'this provider'}</p>

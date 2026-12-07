@@ -5,14 +5,14 @@ export const stateStyles = {
   state: 'mx-auto my-20 flex max-w-[420px] flex-col items-center gap-2 px-(--body-gutter) text-center',
   title: 'type-title-2-emphasized',
   detail: 'type-body-tall text-secondary',
-  button: 'mt-3 inline-flex h-8 items-center rounded-pill bg-key-bg px-4 type-body-emphasized text-white',
+  button: 'primary-action mt-3',
 };
 
 /** In place of a YouTube page when the extension isn't installed (prompt §1): an invitation, not an error. */
 export function NeedsExtension({ what = 'YouTube Music' }: { what?: string }) {
   return (
     <div className={stateStyles.state}>
-      <p className={stateStyles.title}>Browse {what} with the BitChord extension</p>
+      <p className={stateStyles.title}>Browse {what} with the Cabaret extension</p>
       <p className={stateStyles.detail}>
         The extension lets this page reach YouTube Music from your own browser. Addons and lyrics work without it.
       </p>

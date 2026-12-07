@@ -1,4 +1,4 @@
-import { ChevronRight, Users } from 'lucide-react';
+import { ChevronRight, ListMusic, Users } from 'lucide-react';
 import { lazy, Suspense, useState, type ComponentType, type ReactNode } from 'react';
 import { MdOutlineExtension } from 'react-icons/md';
 import { SiApplemusic, SiDiscord, SiSpotify, SiYoutubemusic } from 'react-icons/si';
@@ -10,10 +10,12 @@ import { useYtAuth } from '@/extension/useYtAuth';
 import { useParty } from '@/party/useParty';
 import { useHistorySettings } from '@/playback/historyReporting';
 import { Select } from '@/components/Select';
+import { config } from '@/config';
 import { AUTOMIX_BARS } from '@/playback/automix/choices';
 import { useAppearance } from '@/state/appearance';
 import { CROSSFADE_CHOICES, usePlayer } from '@/state/player';
-import { AudioSourceSettings } from './AudioSourceSettings';
+import { AccentSetting } from './AccentSetting';
+import { AudioQualitySetting } from './AudioSourceSettings';
 import { AppleMusicIntegration, AppleMusicToggles, CanvasToggle, DiscordIntegration, LyricSourcesAccess, SpotifyIntegration, Toggle } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
 
@@ -81,146 +83,163 @@ export default function SettingsPage() {
         : null;
 
   return (
-    <div className={settingsUi.centered}>
+    <div>
       <PageHeader title="Settings" />
-      <div className={settingsUi.body}>
-        <h2 className={settingsUi.sectionHeader}>Appearance</h2>
-        <section className={settingsUi.group}>
-          <label className={settingsUi.controlRow}>
-            <span>Theme</span>
-            <Select
-              label="Theme"
-              value={theme}
-              options={[
-                { value: 'system', label: 'System' },
-                { value: 'light', label: 'Light' },
-                { value: 'dark', label: 'Dark' },
-              ]}
-              onChange={setTheme}
-            />
-          </label>
-        </section>
-
-        <h2 className={settingsUi.sectionHeader}>Account & Integrations</h2>
-        <section className={settingsUi.group}>
-          <div className={settingsUi.integration}>
-            <Glyph Icon={SiYoutubemusic} color="#ffffff" ink="#ff0033" />
-            <span className={settingsUi.integrationName}>YouTube Music</span>
-            <span className={settingsUi.value}>{youtubeText(yt)}</span>
+      <section className={settingsUi.body} aria-labelledby="about-cabaret">
+        <h2 id="about-cabaret" className={settingsUi.sectionHeader}>About Cabaret</h2>
+        <div className={settingsUi.group}>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-(--panel-padding) py-2.5 type-body-reduced">
+            <p>
+              Cabaret is an independent fork of{' '}
+              <a className="text-key underline" href="https://github.com/kushagrasinghx/BitChord">BitChord</a>.
+            </p>
+            <a className="text-key underline" href={config.sourceCodeUrl}>Source code</a>
           </div>
-          <div className={settingsUi.integration}>
-            <Glyph Icon={SiSpotify} color="#1ed760" />
-            <span className={settingsUi.integrationName}>Spotify</span>
-            {present ? <SpotifyIntegration /> : <span className={settingsUi.value}>Needs the extension</span>}
-          </div>
-          <LinkRow to="/spotify/import" icon={<Glyph Icon={SiSpotify} color="#1ed760" />} title="Import from Spotify" />
-          {present && discord.state === 'ready' && discord.discord.available && (
-            <LinkRow to="/settings/discord" icon={<Glyph Icon={SiDiscord} color="#5865f2" />} title="Discord" value={discordText} />
-          )}
-          <LinkRow
-            to="/extension"
-            icon={<Glyph Icon={MdOutlineExtension} color="#636366" />}
-            title="BitChord Extension"
-            value={present ? `v${extension.extension.info.version}` : 'Not installed'}
-          />
-        </section>
-        <section className={`${settingsUi.group} mt-3 empty:hidden`}>
-          <Toggle
-            label="Share Listening Activity to YouTube"
-            detail={
-              present && !extension.extension.info.capabilities.includes('yt.stats')
-                ? 'Update the BitChord extension to share: this version can’t send plays to YouTube.'
-                : 'Songs you play here go to your YouTube Music history and shape its recommendations.'
-            }
-            checked={shareHistory}
-            onChange={setShareHistory}
-          />
-          <CanvasToggle />
-        </section>
-
-        <h2 className={settingsUi.sectionHeader}>Apple Music</h2>
-        <section className={settingsUi.group}>
-          <div className={settingsUi.integration}>
-            <Glyph Icon={SiApplemusic} color="#fa2d48" />
-            <span className={settingsUi.integrationName}>Extension Access</span>
-            {present ? <AppleMusicIntegration /> : <span className={settingsUi.value}>Needs the extension</span>}
-          </div>
-          <AppleMusicToggles />
-        </section>
-        <p className={settingsUi.footer}>From Apple Music’s public pages. No Apple Music account or sign-in needed.</p>
-
-        <h2 className={settingsUi.sectionHeader}>Listen Together</h2>
-        <section className={settingsUi.group}>
-          <LinkRow
-            to="/settings/listen-together"
-            icon={<Glyph Icon={Users} color="#fa2d48" />}
-            title="Listen Together"
-            value={party.code ? `In party ${party.code}` : 'Listen in sync with friends'}
-          />
-        </section>
-
-        <AudioSourceSettings />
-
-        <h2 className={settingsUi.sectionHeader}>Playback</h2>
-        <section className={settingsUi.group}>
-          <Toggle
-            label="AutoPlay"
-            detail="When the queue ends, keep playing similar music."
-            checked={autoplay}
-            onChange={setAutoplay}
-          />
-          <label className={settingsUi.controlRow}>
-            <span>Crossfade</span>
-            <Select<number | 'automix'>
-              label="Crossfade"
-              value={automix ? 'automix' : crossfadeSec}
-              options={[
-                ...CROSSFADE_CHOICES.map((seconds) => ({ value: seconds, label: seconds === 0 ? 'Off' : `${seconds} seconds` })),
-                { value: 'automix', label: 'Automix' },
-              ]}
-              onChange={(value) => (value === 'automix' ? setAutomix(true) : setCrossfade(value))}
-            />
-          </label>
-          {automix && (
+        </div>
+      </section>
+      <div className="settings-columns mx-(--body-gutter)">
+        <div className="min-w-0">
+          <h2 className={settingsUi.sectionHeader}>Appearance</h2>
+          <section className={settingsUi.group}>
             <label className={settingsUi.controlRow}>
-              <span>Blend Length</span>
+              <span>Theme</span>
               <Select
-                label="Blend Length"
-                value={automixBars}
-                options={AUTOMIX_BARS.map((bars) => ({ value: bars, label: `Up to ${bars} bars` }))}
-                onChange={setAutomixBars}
+                label="Theme"
+                value={theme}
+                options={[
+                  { value: 'system', label: 'System' },
+                  { value: 'light', label: 'Light' },
+                  { value: 'dark', label: 'Dark' },
+                ]}
+                onChange={setTheme}
               />
             </label>
-          )}
-          <Toggle
-            label="Show Stats for Nerds"
-            detail="Codec, bitrate and sample rate under the artist in the full-screen player, and what Automix is doing."
-            checked={showNerdStats}
-            onChange={setShowNerdStats}
-          />
-        </section>
-        {automix && (
-          <p className={settingsUi.footer}>
-            Automix finds each song’s tempo, key and phrases, then blends on the beat: the next song is time-stretched to match, and
-            the bass swaps over halfway. Where it can, it loops a few instrumental bars of each song and ramps the tempo between
-            them. Songs it can’t read in time play to the end and crossfade. Based on AutoMix by David Finnegan (AGPL-3.0).
-          </p>
-        )}
+            <AccentSetting />
+          </section>
 
-        <h2 className={settingsUi.sectionHeader}>Lyrics</h2>
-        <section className={settingsUi.group}>
-          <button className={`${settingsUi.integrationPlain} ${settingsUi.linkRow}`} onClick={() => setLyrics(true)}>
-            <span className={settingsUi.integrationName}>Lyric Sources</span>
-            <span className={settingsUi.value}>
-              Order, sources, syllable timing
-              <ChevronRight size={16} />
-            </span>
-          </button>
-          <div className={settingsUi.integrationPlain}>
-            <span className={settingsUi.integrationName}>Lyric Sources Access</span>
-            {present ? <LyricSourcesAccess /> : <span className={settingsUi.value}>Needs the extension</span>}
-          </div>
-        </section>
+          <h2 className={settingsUi.sectionHeader}>Account & Integrations</h2>
+          <section className={settingsUi.group}>
+            <div className={settingsUi.integration}>
+              <Glyph Icon={SiYoutubemusic} color="#ffffff" ink="#ff0033" />
+              <span className={settingsUi.integrationName}>YouTube Music</span>
+              <span className={settingsUi.value}>{youtubeText(yt)}</span>
+            </div>
+            <div className={settingsUi.integration}>
+              <Glyph Icon={SiSpotify} color="#1ed760" />
+              <span className={settingsUi.integrationName}>Spotify</span>
+              {present ? <SpotifyIntegration /> : <span className={settingsUi.value}>Needs the extension</span>}
+            </div>
+            <LinkRow to="/spotify/import" icon={<Glyph Icon={SiSpotify} color="#1ed760" />} title="Import from Spotify" />
+            <LinkRow to="/settings/mcp" icon={<Glyph Icon={ListMusic} color="#636366" />} title="Playlist MCP" value="Set up" />
+            {present && discord.state === 'ready' && discord.discord.available && (
+              <LinkRow to="/settings/discord" icon={<Glyph Icon={SiDiscord} color="#5865f2" />} title="Discord" value={discordText} />
+            )}
+            <LinkRow
+              to="/extension"
+              icon={<Glyph Icon={MdOutlineExtension} color="#636366" />}
+              title="Cabaret Extension"
+              value={present ? `v${extension.extension.info.version}` : 'Not installed'}
+            />
+            <Toggle
+              label="Share Listening Activity to YouTube"
+              detail={
+                present && !extension.extension.info.capabilities.includes('yt.stats')
+                  ? 'Update the Cabaret extension to share: this version can’t send plays to YouTube.'
+                  : 'Songs you play here go to your YouTube Music history and shape its recommendations.'
+              }
+              checked={shareHistory}
+              onChange={setShareHistory}
+            />
+            <CanvasToggle />
+          </section>
+
+          <h2 className={settingsUi.sectionHeader}>Apple Music</h2>
+          <section className={settingsUi.group}>
+            <div className={settingsUi.integration}>
+              <Glyph Icon={SiApplemusic} color="#fa2d48" />
+              <span className={settingsUi.integrationName}>Extension Access</span>
+              {present ? <AppleMusicIntegration /> : <span className={settingsUi.value}>Needs the extension</span>}
+            </div>
+            <AppleMusicToggles />
+          </section>
+          <p className={settingsUi.footer}>From Apple Music’s public pages. No Apple Music account or sign-in needed.</p>
+        </div>
+        <div className="min-w-0">
+          <h2 className={settingsUi.sectionHeader}>Playback</h2>
+          <section className={settingsUi.group}>
+            <Toggle
+              label="AutoPlay"
+              detail="When the queue ends, keep playing similar music."
+              checked={autoplay}
+              onChange={setAutoplay}
+            />
+            <label className={settingsUi.controlRow}>
+              <span>Crossfade</span>
+              <Select<number | 'automix'>
+                label="Crossfade"
+                value={automix ? 'automix' : crossfadeSec}
+                options={[
+                  ...CROSSFADE_CHOICES.map((seconds) => ({ value: seconds, label: seconds === 0 ? 'Off' : `${seconds} seconds` })),
+                  { value: 'automix', label: 'Automix' },
+                ]}
+                onChange={(value) => (value === 'automix' ? setAutomix(true) : setCrossfade(value))}
+              />
+            </label>
+            {automix && (
+              <label className={settingsUi.controlRow}>
+                <span>Blend Length</span>
+                <Select
+                  label="Blend Length"
+                  value={automixBars}
+                  options={AUTOMIX_BARS.map((bars) => ({ value: bars, label: `Up to ${bars} bars` }))}
+                  onChange={setAutomixBars}
+                />
+              </label>
+            )}
+            <Toggle
+              label="Show Stats for Nerds"
+              detail="Codec, bitrate and sample rate under the artist in the full-screen player, and what Automix is doing."
+              checked={showNerdStats}
+              onChange={setShowNerdStats}
+            />
+          </section>
+          {automix && (
+            <p className={settingsUi.footer}>
+              Automix finds each song’s tempo, key and phrases, then blends on the beat: the next song is time-stretched to match, and
+              the bass swaps over halfway. Where it can, it loops a few instrumental bars of each song and ramps the tempo between
+              them. Songs it can’t read in time play to the end and crossfade. Based on AutoMix by David Finnegan (AGPL-3.0).
+            </p>
+          )}
+
+          <AudioQualitySetting>
+            <LinkRow to="/settings/audio-sources" title="Audio Sources" value="Manage" />
+          </AudioQualitySetting>
+
+          <h2 className={settingsUi.sectionHeader}>Lyrics</h2>
+          <section className={settingsUi.group}>
+            <button className={`${settingsUi.integrationPlain} ${settingsUi.linkRow}`} onClick={() => setLyrics(true)}>
+              <span className={settingsUi.integrationName}>Lyric Sources</span>
+              <span className={settingsUi.value}>
+                Order, sources, syllable timing
+                <ChevronRight size={16} />
+              </span>
+            </button>
+            <div className={settingsUi.integrationPlain}>
+              <span className={settingsUi.integrationName}>Lyric Sources Access</span>
+              {present ? <LyricSourcesAccess /> : <span className={settingsUi.value}>Needs the extension</span>}
+            </div>
+          </section>
+
+          <h2 className={settingsUi.sectionHeader}>Listen Together</h2>
+          <section className={settingsUi.group}>
+            <LinkRow
+              to="/settings/listen-together"
+              icon={<Glyph Icon={Users} color="#fa2d48" />}
+              title="Listen Together"
+              value={party.code ? `In party ${party.code}` : 'Listen in sync with friends'}
+            />
+          </section>
+        </div>
       </div>
       {lyrics && (
         <Suspense fallback={null}>

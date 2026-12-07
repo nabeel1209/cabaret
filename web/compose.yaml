@@ -6,11 +6,26 @@ services:
       context: .
       args:
         VITE_PARTY_SERVER_URL: "${VITE_PARTY_SERVER_URL:?Set VITE_PARTY_SERVER_URL or pass --env-file web/app/.env.local}"
+        VITE_MCP_URL: "${VITE_MCP_URL:-/mcp}"
+        VITE_SOURCE_CODE_URL: "${VITE_SOURCE_CODE_URL:-}"
     restart: unless-stopped
     ports:
       - "${WEB_BIND_IP:-127.0.0.1}:${WEB_HOST_PORT:-8011}:80"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  mcp:
+    build:
+      context: ..
+      dockerfile: mcp/Dockerfile
+    restart: unless-stopped
+    environment:
+      BITCHORD_WEB_ORIGIN: "${BITCHORD_WEB_ORIGIN:-https://music.beel.my.id}"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8012/healthz').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
       interval: 10s
       timeout: 3s
       retries: 3

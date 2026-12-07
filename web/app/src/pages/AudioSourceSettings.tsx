@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, Pencil, Trash2 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { PageHeader } from '@/components/PageHeader';
 import { Select } from '@/components/Select';
 import { checkAddon } from '@/playback/audioSources';
 import { addonBaseUrl, AUDIO_QUALITIES, useAudioSources, type AudioQuality } from '@/playback/sourceSettings';
@@ -8,9 +9,37 @@ import { settingsUi } from './settingsStyles';
 
 const iconButton = 'grid size-7 place-items-center rounded-[6px] text-secondary hover:bg-quaternary hover:text-primary focus-visible:bg-quaternary disabled:opacity-35';
 
-export function AudioSourceSettings() {
-  const { quality, addons, update } = useAudioSources();
+export function AudioQualitySetting({ detailed = false, children }: { detailed?: boolean; children?: ReactNode }) {
+  const { quality, update } = useAudioSources();
   const stream = usePlayer((state) => state.nowPlaying?.stream);
+  return (
+    <>
+      <h2 className={settingsUi.sectionHeader}>Audio</h2>
+      <section className={settingsUi.group}>
+        <label className={settingsUi.controlRow}>
+          <span className={settingsUi.rowText}>
+            <span>Streaming Quality</span>
+            {detailed && <span className={settingsUi.rowDetail}>{AUDIO_QUALITIES.find((choice) => choice.value === quality)?.detail}</span>}
+          </span>
+          <Select<AudioQuality> label="Streaming Quality" value={quality} options={AUDIO_QUALITIES} onChange={(value) => update({ quality: value })} />
+        </label>
+        {detailed && stream && (
+          <div className={settingsUi.row}>
+            <span>Now Playing</span>
+            <span className={settingsUi.value}>
+              {[stream.source ?? 'YouTube Music', stream.lossless && 'Lossless', stream.codec,
+                stream.bitrateKbps && `${stream.bitrateKbps} kbps`].filter(Boolean).join(' · ')}
+            </span>
+          </div>
+        )}
+        {children}
+      </section>
+    </>
+  );
+}
+
+function AudioSourceSettings() {
+  const { addons, update } = useAudioSources();
   const [url, setUrl] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
@@ -48,25 +77,7 @@ export function AudioSourceSettings() {
 
   return (
     <>
-      <h2 className={settingsUi.sectionHeader}>Audio Quality</h2>
-      <section className={settingsUi.group}>
-        <label className={settingsUi.controlRow}>
-          <span className={settingsUi.rowText}>
-            <span>Streaming Quality</span>
-            <span className={settingsUi.rowDetail}>{AUDIO_QUALITIES.find((choice) => choice.value === quality)?.detail}</span>
-          </span>
-          <Select<AudioQuality> label="Streaming Quality" value={quality} options={AUDIO_QUALITIES} onChange={(value) => update({ quality: value })} />
-        </label>
-        {stream && (
-          <div className={settingsUi.row}>
-            <span>Now Playing</span>
-            <span className={settingsUi.value}>
-              {[stream.source ?? 'YouTube Music', stream.lossless && 'Lossless', stream.codec,
-                stream.bitrateKbps && `${stream.bitrateKbps} kbps`].filter(Boolean).join(' · ')}
-            </span>
-          </div>
-        )}
-      </section>
+      <AudioQualitySetting detailed />
       <p className={settingsUi.footer}>Changes apply when a new stream loads. Listen Together uses YouTube Music for consistent timing.</p>
 
       <h2 className={settingsUi.sectionHeader}>Audio Sources</h2>
@@ -101,6 +112,18 @@ export function AudioSourceSettings() {
         </form>
       </section>
       <p className={settingsUi.footer}>High and Lossless try enabled addons in this order before YouTube Music. Addons must allow this site to load their catalogue and audio.</p>
+    </>
+  );
+}
+
+
+export default function AudioSourcesPage() {
+  return (
+    <>
+      <PageHeader title="Audio Sources" />
+      <div className="mx-(--body-gutter) max-w-[1050px]">
+        <AudioSourceSettings />
+      </div>
     </>
   );
 }

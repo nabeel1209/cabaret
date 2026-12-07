@@ -6,7 +6,7 @@ const SIGN_IN_URL = 'https://accounts.google.com/ServiceLogin?service=youtube&co
 
 // The signed-out pill: Apple's red "Sign In" (report §1, .navigation__native-cta).
 const pill =
-  'self-start rounded-[16px] bg-key px-3.5 py-[5px] type-[600_13px/18px] text-white hover:brightness-[1.08] focus-visible:brightness-125 disabled:opacity-60 sidebar-collapsed:grid sidebar-collapsed:size-9 sidebar-collapsed:place-items-center sidebar-collapsed:self-center sidebar-collapsed:p-0';
+  'self-start rounded-[16px] bg-key px-3.5 py-[5px] type-[600_13px/18px] text-on-accent hover:brightness-[1.08] focus-visible:brightness-125 disabled:opacity-60 sidebar-collapsed:grid sidebar-collapsed:size-9 sidebar-collapsed:place-items-center sidebar-collapsed:self-center sidebar-collapsed:p-0';
 const compactIcon = 'hidden sidebar-collapsed:block';
 const avatar = 'inline-grid flex-none place-items-center rounded-full bg-quinary object-cover type-[600_11px/1] text-secondary';
 
@@ -24,7 +24,7 @@ function Avatar({ src, name, size }: { src: string | null; name: string; size: n
  * The sidebar's account control (report §1: avatar and name at the bottom,
  * opening the account menu; a red "Sign In" pill when signed out).
  *
- * There is no sign-in form (prompt §5.3): BitChord uses the YouTube session
+ * There is no sign-in form (prompt §5.3): Cabaret uses the YouTube session
  * this browser already has, through the extension. "Sign In" opens Google's
  * own sign-in; the extension notices the new session and this updates itself.
  */
@@ -121,7 +121,7 @@ export function AccountButton() {
               connect.mutate(false);
             }}
           >
-            Disconnect from BitChord
+            Disconnect from Cabaret
           </MenuItem>
         </Menu>
       )}

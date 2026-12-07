@@ -2,14 +2,26 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { createPortal } from 'react-dom';
 
 /** One tooltip for the elements marked with data-tooltip in a group. */
-export function Tooltip({ scope }: { scope: RefObject<HTMLElement | null> }) {
+export function Tooltip({ scope, placement = 'right' }: {
+  scope: RefObject<HTMLElement | null>;
+  placement?: 'right' | 'above';
+}) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const bubble = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const element = bubble.current;
     if (!anchor || !element) return;
-    const { right, top, height } = anchor.getBoundingClientRect();
+    const { left, right, top, bottom, height } = anchor.getBoundingClientRect();
+    if (placement === 'above') {
+      element.style.maxWidth = `${Math.min(288, window.innerWidth - 16)}px`;
+      const { offsetWidth: width, offsetHeight: bubbleHeight } = element;
+      const centered = (left + right - width) / 2;
+      element.style.left = `${Math.max(8, Math.min(centered, window.innerWidth - width - 8))}px`;
+      element.style.top = `${top >= bubbleHeight + 14 ? top - bubbleHeight - 6 : bottom + 6}px`;
+      element.style.visibility = 'visible';
+      return;
+    }
     const space = window.innerWidth - right - 8;
     if (space < 80) {
       element.style.visibility = 'hidden';
@@ -21,7 +33,7 @@ export function Tooltip({ scope }: { scope: RefObject<HTMLElement | null> }) {
     const centered = top + (height - bubbleHeight) / 2;
     element.style.top = `${Math.max(8, Math.min(centered, window.innerHeight - bubbleHeight - 8))}px`;
     element.style.visibility = 'visible';
-  }, [anchor]);
+  }, [anchor, placement]);
 
   useEffect(() => {
     const root = scope.current;
@@ -73,11 +85,12 @@ export function Tooltip({ scope }: { scope: RefObject<HTMLElement | null> }) {
       }
     };
     const onFocus = (event: FocusEvent) => {
-      const item = find(event.target);
-      if (item?.matches(':focus-visible')) show(item, 0);
+      if (!(event.target instanceof HTMLElement) || !event.target.matches(':focus-visible')) return;
+      const item = find(event.target) ?? event.target.querySelector<HTMLElement>('[data-tooltip]');
+      if (item) show(item, 0);
     };
     const onBlur = (event: FocusEvent) => {
-      if (trigger && find(event.target) === trigger) dismiss();
+      if (trigger && event.target instanceof HTMLElement && event.target.contains(trigger)) dismiss();
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || !bubble.current?.offsetHeight) return;
@@ -107,12 +120,19 @@ export function Tooltip({ scope }: { scope: RefObject<HTMLElement | null> }) {
   }, [scope]);
 
   // The triggers already have accessible names, so the bubble is visual only.
+  const side = placement === 'right';
+  const portal = document.fullscreenElement ?? document.body;
   return anchor && createPortal(
-    <div ref={bubble} className="invisible fixed z-(--z-contextual-menus) w-max pl-2.5 max-sm:hidden" aria-hidden="true">
-      <div className="relative rounded-[6px] bg-opaque-shelf px-3 py-1.5 type-body-reduced wrap-anywhere text-primary shadow-[0_3px_12px_var(--glassMaterialShadowColor)] before:absolute before:top-1/2 before:right-full before:-translate-y-1/2 before:border-y-[6px] before:border-r-[6px] before:border-y-transparent before:border-r-opaque-shelf">
+    <div ref={bubble} className={`invisible fixed z-(--z-contextual-menus) w-max ${side ? 'pl-2.5 max-sm:hidden' : ''}`} aria-hidden="true">
+      <div className={`relative rounded-[8px] border bg-thick-material px-2.5 py-1.5 type-callout-medium wrap-anywhere text-primary shadow-[0_3px_12px_var(--glassMaterialShadowColor)] ${side ? 'tooltip-with-arrow border-transparent' : 'border-search-border'}`}>
+        {side && (
+          <svg className="absolute top-1/2 right-full mr-px -translate-y-1/2 overflow-hidden fill-thick-material stroke-search-border" width="7" height="14" viewBox="0 0 7 14">
+            <path d="M 8 0 L 1 7 L 8 14" strokeLinejoin="round" />
+          </svg>
+        )}
         {anchor.dataset.tooltip}
       </div>
     </div>,
-    document.body,
+    portal,
   );
 }

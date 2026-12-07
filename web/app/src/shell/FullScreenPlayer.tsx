@@ -1,5 +1,5 @@
 import { Maximize, Minimize, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router';
 import { useMenuTrigger } from '@/components/Menu';
 import {
@@ -27,7 +27,6 @@ import { useUi } from '@/state/ui';
 import { useHasVideo, useVideo } from '@/state/video';
 import { Credits, PageLink, pageLink } from './Lcd';
 import { LyricsPanel } from './LyricsPanel';
-import { MeshBackdrop } from './MeshBackdrop';
 import { albumPageFor } from './nowPlayingLinks';
 import { UpNext } from './UpNext';
 import { MixWindowHighlight, NerdStats } from './NerdStats';
@@ -60,7 +59,7 @@ function Scrubber() {
           <MixWindowHighlight />
           <div
             ref={bar}
-            className="relative size-full origin-left scale-x-(--progress) bg-secondary transition-[background-color] duration-120 ease-in [--progress:0] group-hover/hit:bg-primary group-data-dragging/scrub:bg-primary"
+            className="relative size-full origin-left scale-x-(--progress) bg-key transition-[background-color] duration-120 ease-in [--progress:0] group-hover/hit:bg-primary group-data-dragging/scrub:bg-primary"
           />
         </div>
       </div>
@@ -77,8 +76,8 @@ function Scrubber() {
 
 const transportButton =
   'grid place-items-center rounded-full transition-[background-color,scale] duration-100 ease-in enabled:hover:bg-quinary enabled:active:scale-90 disabled:opacity-40';
-// Shuffle and repeat, when on: full white on the mesh, where red would clash.
-const toggle = `${transportButton} size-9 text-tertiary aria-pressed:text-primary`;
+// Shuffle and repeat use the theme accent when active.
+const toggle = `${transportButton} size-9 text-tertiary aria-pressed:text-key`;
 const skip = `${transportButton} size-12 text-primary`;
 
 /** Shuffle, previous, play/pause, next, repeat. No volume: the pill keeps that. */
@@ -89,18 +88,18 @@ function Transport({ controls }: { controls: ReturnType<typeof usePlaybackContro
   const { togglePlay, next, previous, toggleShuffle, cycleRepeat } = usePlayer.getState();
 
   return (
-    <div className="mx-auto mt-[clamp(8px,1.6vh,16px)] mb-0 flex h-13 w-[min(100%,315px)] items-center justify-between">
+    <div className="mx-auto mt-[clamp(6px,1.4vh,12px)] mb-0 flex h-13 w-[min(100%,284px)] items-center justify-between">
       <button className={toggle} aria-label="Shuffle" aria-pressed={shuffle} onClick={toggleShuffle}>
-        <ShuffleIcon size={30} />
+        <ShuffleIcon size={24} />
       </button>
       <button className={skip} disabled={!canPrevious} aria-label="Previous" onClick={previous}>
-        <BackwardIcon size={40} />
+        <BackwardIcon size={34} />
       </button>
       <button className={`${transportButton} size-14 text-primary`} disabled={!canPlayPause} aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}>
-        {playing ? <PauseIcon size={48} /> : <PlayIcon size={48} />}
+        {playing ? <PauseIcon size={40} /> : <PlayIcon size={40} />}
       </button>
       <button className={skip} disabled={!canNext} aria-label="Next" onClick={next}>
-        <ForwardIcon size={40} />
+        <ForwardIcon size={34} />
       </button>
       <button
         className={toggle}
@@ -108,7 +107,7 @@ function Transport({ controls }: { controls: ReturnType<typeof usePlaybackContro
         aria-pressed={repeat !== 'off'}
         onClick={cycleRepeat}
       >
-        {repeat === 'one' ? <RepeatOneIcon size={30} /> : <RepeatIcon size={30} />}
+        {repeat === 'one' ? <RepeatOneIcon size={24} /> : <RepeatIcon size={24} />}
       </button>
     </div>
   );
@@ -116,7 +115,7 @@ function Transport({ controls }: { controls: ReturnType<typeof usePlaybackContro
 
 // Close, browser full screen, the column toggles and the speaker, in the corners.
 const chromeButton =
-  'grid size-8 place-items-center rounded-full text-secondary transition-[background-color,color] duration-100 ease-in hover:bg-quinary hover:text-primary';
+  'grid size-8 place-items-center rounded-full bg-quinary text-secondary transition-[background-color,color] duration-100 ease-in hover:bg-quinary hover:text-primary';
 const chrome = `absolute z-1 ${chromeButton}`;
 const artworkLayer = 'absolute inset-0 size-full rounded-[inherit] object-cover opacity-0 transition-opacity duration-300 ease-in';
 
@@ -126,8 +125,7 @@ const IDLE_MS = 3000;
 /**
  * The full-screen player (report §7): the artwork on the left with the
  * track's names, the seek line and the transport under it; the lyrics, the
- * same am-lyrics panel as the side panel's, on the right; all over a mesh
- * gradient of the artwork's colours. With the lyrics closed, the artwork
+ * same lyrics panel as the side panel, on the right over the theme surface. With the lyrics closed, the artwork
  * column sits in the middle on its own, as Apple's does.
  *
  * A music video plays as Apple's do: on its own, it fills the window with
@@ -163,10 +161,6 @@ export function FullScreenPlayer() {
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const browserFullScreen = useBrowserFullScreen();
   const close = useRef<HTMLButtonElement>(null);
-  const playerRoot = useRef<HTMLDivElement>(null);
-  const setLyricShade = useCallback((opacity: number) => {
-    playerRoot.current?.style.setProperty('--lyrics-shade', String(opacity));
-  }, []);
   // Whether this player put the page in the browser's full screen, so closing it leaves it again.
   const enteredBrowserFullScreen = useRef(false);
 
@@ -239,21 +233,20 @@ export function FullScreenPlayer() {
 
   return (
     <div
-      ref={playerRoot}
-      // Over everything but menus and dialogs, which portal above it. The on-dark colours come from tokens.css (data-full-screen).
+      // Menus and dialogs portal above the player.
       // --art, the artwork's side: Apple's 461px at 1440px wide, and never taller than the screen leaves room for.
-      className="fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate animate-enter overflow-hidden text-primary [--art:min(32vw,calc(100dvh-330px),720px)] motion-reduce:[animation-name:fade-in] max-md:[--art:min(84vw,calc(100dvh-330px),420px)]"
+      className="fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate animate-enter overflow-hidden bg-page text-primary [--art:clamp(64px,min(28vw,calc(100dvh-330px)),560px)] motion-reduce:[animation-name:fade-in] max-md:[--art:clamp(64px,min(76vw,calc(100dvh-330px)),360px)]"
       role="dialog"
       aria-modal="true"
       aria-label="Now Playing"
       data-full-screen
+      data-theater={theater || undefined}
       data-paused={!playing || undefined}
       onPointerMove={wake}
       onPointerDown={wake}
       onKeyDown={wake}
       style={theater && playing && idle ? { cursor: 'none' } : undefined}
     >
-      <MeshBackdrop artworkUrl={nowPlaying.artworkUrl} playing={playing} onLyricShade={setLyricShade} />
       {theater && (
         <div className="absolute inset-0 animate-fade-in bg-black">
           <VideoSurface fit="contain" className="size-full" />
@@ -306,16 +299,6 @@ export function FullScreenPlayer() {
             {nowPlaying.artworkUrl && (
               <>
                 <img
-                  key={`glow-${nowPlaying.artworkUrl}`}
-                  // The radiosity glow: a small copy, blurred and saturated, behind the artwork.
-                  className={`${artworkLayer} -z-1 translate-y-2 scale-96 blur-[20px] saturate-200 data-loaded:opacity-40`}
-                  src={sizedArtwork(nowPlaying.artworkUrl, 60)}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  decoding="async"
-                  onLoad={(e) => e.currentTarget.setAttribute('data-loaded', '')}
-                />
-                <img
                   key={nowPlaying.artworkUrl}
                   className={`${artworkLayer} bg-[#ffffff12] shadow-[0_4px_10px_#0000001a] data-loaded:opacity-100`}
                   src={sizedArtwork(nowPlaying.artworkUrl, 600)}
@@ -338,7 +321,7 @@ export function FullScreenPlayer() {
             {video && !theater && <VideoSurface className="absolute inset-0" />}
           </div>
 
-          <div className={`flex items-center gap-3${theater ? '' : ' mt-[clamp(20px,3.2vh,32px)]'}${column ? ' max-md:mt-0' : ''}`}>
+          <div className={`flex items-center gap-3${theater ? '' : ' mt-[clamp(16px,2.5vh,24px)]'}${column ? ' max-md:mt-0' : ''}`}>
             {/* As the mini player's: the title opens the album, each credited name its artist. */}
             <div className="flex min-w-0 flex-1 flex-col gap-0.5" onContextMenu={track ? menu.onContextMenu : undefined}>
               <div className="flex min-w-0 items-center">
@@ -390,7 +373,7 @@ export function FullScreenPlayer() {
         </section>
 
         {showLyrics && (
-          <section className="lyrics-backdrop flex min-h-0 self-stretch" aria-label="Lyrics">
+          <section className="flex min-h-0 self-stretch" aria-label="Lyrics">
             <LyricsPanel variant="full" />
           </section>
         )}
@@ -406,7 +389,7 @@ export function FullScreenPlayer() {
       </div>
 
       <button
-        className={`${corner} bottom-5 left-5 aria-pressed:text-primary`}
+        className={`${corner} bottom-5 left-5 aria-pressed:text-key`}
         aria-label="Lyrics"
         aria-pressed={showLyrics}
         onClick={() => togglePanel('lyrics')}
@@ -423,7 +406,7 @@ export function FullScreenPlayer() {
         }}
       >
         <button
-          className={`${chromeButton} ${fadeForVolume} aria-pressed:text-primary`}
+          className={`${chromeButton} ${fadeForVolume} aria-pressed:text-key`}
           aria-label="Up Next"
           aria-pressed={showQueue}
           onClick={() => togglePanel('queue')}

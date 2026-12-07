@@ -65,6 +65,10 @@ export function fromPartyTrack(track: PartyTrack): Track {
 
 const tierOf = (t: PartyTrack): 'user' | 'autoplay' => (t.fromAutoplay ? 'autoplay' : 'user');
 
+function toQueueEntry(partyTrack: PartyTrack) {
+  return { track: fromPartyTrack(partyTrack), tier: tierOf(partyTrack), partyTrack };
+}
+
 // ---- Reading the player -------------------------------------------------------------
 
 function current() {
@@ -98,7 +102,7 @@ let seedAttempted = false;
 let endedPlaybackSeq: number | null = null;
 let readyPlaybackSeq: number | null = null;
 /** The personal queue, put back after the party (PartyPersonalQueueStash). */
-let stash: { queue: ReturnType<typeof usePlayer.getState>['queue']; index: number; positionSec: number; wasPlaying: boolean } | null = null;
+let stash: ReturnType<typeof partyPlayer.stashQueue> | null = null;
 
 // ---- Outbound ------------------------------------------------------------------------
 
@@ -113,7 +117,7 @@ function playTrack(track: Track): void {
   if (controlsLocked(state)) return;
   const index = partyQueueIndexOf(state.queue, state.playback, state.playback.track?.videoId);
   const upcoming = state.queue.items.slice(index + 1).filter((item) => !item.fromAutoplay).slice(0, MAX_UPCOMING);
-  party.startQueue([toPartyTrack(track, 'context'), ...upcoming], 0);
+  party.startQueue([toPartyTrack(track, 'context'), ...upcoming], 0, 0, true, state.queue.seq);
 }
 
 function step(direction: 'next' | 'previous'): void {
@@ -237,7 +241,7 @@ function reconcile(): void {
   if (!track) return seedEmptyParty(state);
 
   const entry = current();
-  if (entry?.track.videoId !== track.videoId) return load(state);
+  if (entry?.track.videoId !== track.videoId || usePlayer.getState().resumePositionSec !== null) return load(state);
   reconcileQueue(state);
   if (loadingVideoId === track.videoId) return;
   if (usePlayer.getState().status === 'error') return;
@@ -326,7 +330,7 @@ function load(state: PartyState): void {
   const startMs = partyPositionMs() ?? state.playback.positionMs;
   const play = !locallyPaused && state.playback.isPlaying && state.clockSynced && msUntilStart() <= 0;
   void partyPlayer
-    .load(items.map(fromPartyTrack), items.map(tierOf), Math.max(0, at), startMs / 1000, play)
+    .load(items.map(toQueueEntry), Math.max(0, at), startMs / 1000, play)
     .finally(() => {
       if (loadId !== partyLoadId) return;
       loadingVideoId = null;
@@ -338,14 +342,14 @@ function load(state: PartyState): void {
 function reconcileQueue(state: PartyState): void {
   const at = partyQueueIndexOf(state.queue, state.playback, state.playback.track?.videoId);
   if (at < 0) return;
-  partyPlayer.setQueue(state.queue.items.map(fromPartyTrack), state.queue.items.map(tierOf), at);
+  partyPlayer.setQueue(state.queue.items.map(toQueueEntry), at);
 }
 
 /** A new party plays nothing until someone presses something; the host hands it what's already playing. */
 function seedEmptyParty(state: PartyState): void {
   if (state.connection !== 'live') return;
-  if (state.you?.isHost !== true || !current() || state.queue.items.length) {
-    partyPlayer.setQueue(state.queue.items.map(fromPartyTrack), state.queue.items.map(tierOf), -1);
+  if (state.you?.isHost !== true || !current() || state.queue.items.length || usePlayer.getState().resumePositionSec !== null) {
+    partyPlayer.setQueue(state.queue.items.map(toQueueEntry), -1);
     return;
   }
   if (seedAttempted || usePlayer.getState().status === 'loading') return;
@@ -357,16 +361,14 @@ function seedEmptyParty(state: PartyState): void {
 }
 
 function onEnteredParty(): void {
-  const { queue, index, status } = usePlayer.getState();
-  stash = { queue, index, positionSec: getAudio()?.currentTime ?? 0, wasPlaying: status === 'playing' };
-  partyPlayer.cancelMix();
+  stash = partyPlayer.stashQueue();
 }
 
 function onLeftParty(): void {
   loadingVideoId = null;
   const saved = stash;
   stash = null;
-  if (saved) partyPlayer.restoreQueue(saved.queue, saved.index, saved.positionSec, saved.wasPlaying);
+  if (saved) partyPlayer.restoreQueue(saved);
 }
 
 // ---- AutoPlay: one supplier for the whole party ------------------------------------------

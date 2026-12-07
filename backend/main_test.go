@@ -35,6 +35,7 @@ func setupTestServer() *httptest.Server {
 	mux.HandleFunc("GET /api/stats/live/badge.svg", handleLiveBadge)
 	mux.HandleFunc("GET /invite/{code}", handleInviteLanding)
 	mux.HandleFunc("GET /ws/parties/{code}", handleWebSocket)
+	registerWatchRoutes(mux)
 
 	return httptest.NewServer(corsMiddleware(mux))
 }
@@ -132,6 +133,7 @@ func TestWebSocketFlow(t *testing.T) {
 		"userId":      "u1",
 		"deviceId":    "d1",
 		"displayName": "Host",
+		"avatarUrl":   "https://example.com/host.png",
 	}
 	b, _ := json.Marshal(createBody)
 	res, _ := http.Post(ts.URL+"/api/parties", "application/json", bytes.NewReader(b))
@@ -199,9 +201,11 @@ func TestWebSocketFlow(t *testing.T) {
 		"type":   protocol.FrameControl,
 		"action": protocol.ActionQueueAdd,
 		"track": map[string]interface{}{
-			"videoId": "abc_song",
-			"title":   "Test Song",
-			"artist":  "Artist",
+			"videoId":      "abc_song",
+			"title":        "Test Song",
+			"artist":       "Artist",
+			"queueEntryId": 999,
+			"addedBy":      map[string]interface{}{"displayName": "Someone else"},
 		},
 	}
 	if err := ws.WriteJSON(addControl); err != nil {
@@ -221,7 +225,17 @@ func TestWebSocketFlow(t *testing.T) {
 			qData, _ := f["queue"].(map[string]interface{})
 			items, _ := qData["items"].([]interface{})
 			if len(items) != 1 {
-				t.Errorf("Expected 1 item in queue, got %d", len(items))
+				t.Fatalf("Expected 1 item in queue, got %d", len(items))
+			}
+			item := items[0].(map[string]interface{})
+			addedBy, _ := item["addedBy"].(map[string]interface{})
+			you := welcome["you"].(map[string]interface{})
+			if addedBy["memberId"] != you["memberId"] || addedBy["displayName"] != "Host" ||
+				addedBy["avatarUrl"] != you["avatarUrl"] || addedBy["avatarUrl"] == nil {
+				t.Fatalf("Expected contributor from the authenticated member: %v", item)
+			}
+			if id, ok := item["queueEntryId"].(float64); !ok || id <= 0 || id == 999 {
+				t.Fatalf("Expected a server-assigned queue entry ID: %v", item)
 			}
 			break
 		}
@@ -717,5 +731,22 @@ func TestWebSocketTokenAsSubprotocol(t *testing.T) {
 	bad := websocket.Dialer{Subprotocols: []string{socketProtocol, socketTokenPrefix + "nottherighttoken"}}
 	if _, resp, err := bad.Dial(u.String(), headers); err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401 for a wrong subprotocol token, got %v", err)
+	}
+}
+
+func TestRootContentNegotiation(t *testing.T) {
+	for _, tc := range []struct{ accept, contentType, body string }{
+		{"text/html,application/xhtml+xml", "text/html", "Response time"},
+		{"application/json", "application/json", "bitchord-listen-together"},
+		{"", "application/json", "bitchord-listen-together"},
+		{"text/html;q=0.000,application/json", "application/json", "bitchord-listen-together"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Accept", tc.accept)
+		res := httptest.NewRecorder()
+		handleRoot(res, req)
+		if res.Code != http.StatusOK || !strings.HasPrefix(res.Header().Get("Content-Type"), tc.contentType) || !strings.Contains(res.Body.String(), tc.body) {
+			t.Errorf("Accept %q: status %d, content type %q, body %q", tc.accept, res.Code, res.Header().Get("Content-Type"), res.Body.String())
+		}
 	}
 }

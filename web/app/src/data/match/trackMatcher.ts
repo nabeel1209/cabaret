@@ -10,6 +10,8 @@
  * comments here only mark where JavaScript needed something different.
  */
 
+import type { Track } from '@/data/music/types';
+
 /** One row from a catalogue: a YouTube Music search result, a Spotify track, an addon's answer. */
 export interface MatchCandidate {
   title: string;
@@ -18,6 +20,16 @@ export interface MatchCandidate {
   durationSec: number | null;
   album: string | null;
   explicit?: boolean | null;
+}
+
+export function candidateOf(track: Track): MatchCandidate {
+  return {
+    title: track.title,
+    artist: track.artists.map((artist) => artist.name).join(', '),
+    durationSec: track.durationSec,
+    album: track.album?.name ?? null,
+    explicit: track.explicit,
+  };
 }
 
 /** The recording being looked for, as much of it as is known. */

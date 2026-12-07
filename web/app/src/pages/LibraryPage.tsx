@@ -1,14 +1,16 @@
-import { ListPlus } from 'lucide-react';
+import { Link2, ListPlus } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { Link, Navigate, useParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
 import { CircleLockup, SquareLockup, VideoLockup } from '@/components/music/Lockups';
+import { LibraryPlaylistCard } from '@/components/music/PlaylistActions';
 import { EmptyState, LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
 import { TrackList } from '@/components/music/TrackList';
-import { isLibrarySection, LIBRARY_SECTIONS } from '@/data/music/library';
+import { isLibrarySection, isSystemPlaylist, LIBRARY_SECTIONS } from '@/data/music/library';
+import { moodPlaylistPastePath } from '@/data/music/localPlaylists';
 import { useLibrary, useSignedIn, useYouTubeReady } from '@/data/music/queries';
 import { useYtAuth } from '@/extension/useYtAuth';
-import { PlainSkeleton } from '@/skeletons/PageSkeletons';
+import { LibrarySkeleton } from '@/skeletons/PageSkeletons';
 import { seeAllGrid, seeAllTracks } from './pageStyles';
 
 /** Asks for the next page when [target] scrolls into view. */
@@ -43,13 +45,16 @@ export default function LibraryPage() {
   const title = LIBRARY_SECTIONS[section].title;
   const playlistHeader = section === 'playlists' ? (
     <PageHeader title={title} action={
-      <Link
-        to="/spotify/import"
-        className="inline-flex min-h-9 items-center gap-2 rounded-pill bg-key px-4 type-body-emphasized text-page hover:bg-key-rollover focus-visible:bg-key-rollover"
-      >
-        <ListPlus size={17} aria-hidden="true" />
-        Import from Spotify
-      </Link>
+      <div className="flex flex-wrap gap-2">
+        <Link to={moodPlaylistPastePath} className="secondary-action">
+          <Link2 size={17} aria-hidden="true" />
+          Import from MCP
+        </Link>
+        <Link to="/spotify/import" className="primary-action">
+          <ListPlus size={17} aria-hidden="true" />
+          Import from Spotify
+        </Link>
+      </div>
     } />
   ) : null;
   const header = playlistHeader ?? <PageHeader title={title} />;
@@ -60,7 +65,7 @@ export default function LibraryPage() {
         {header}
         <EmptyState
           title="Sign in to see your library"
-          detail="BitChord uses the YouTube Music account this browser is signed in to. Sign in on music.youtube.com, then come back."
+          detail="Cabaret uses the YouTube Music account this browser is signed in to. Sign in on music.youtube.com, then come back."
         />
       </>
     );
@@ -68,11 +73,7 @@ export default function LibraryPage() {
   if (library.isError && !library.data) {
     return <>{playlistHeader}<LoadError error={library.error} onRetry={() => void library.refetch()} /></>;
   }
-  if (!library.data) {
-    return playlistHeader ? (
-      <>{playlistHeader}<p className="mx-(--body-gutter) mt-4 type-body text-secondary" role="status">Loading playlists…</p></>
-    ) : <PlainSkeleton />;
-  }
+  if (!library.data) return <LibrarySkeleton header={header} />;
 
   const grid = library.data.pages.flatMap((page) => page.data.grid);
   const tracks = library.data.pages.flatMap((page) => page.data.tracks);
@@ -82,17 +83,15 @@ export default function LibraryPage() {
       {!grid.length && !tracks.length && <EmptyState title="Nothing here yet" />}
       {grid.length > 0 && (
         <ul className={seeAllGrid} data-wide={grid.every((i) => i.wide) || undefined}>
-          {grid.map((item, i) => (
-            <li key={`${item.id}-${i}`}>
-              {item.kind === 'artist' ? (
-                <CircleLockup item={item} />
-              ) : item.wide ? (
-                <VideoLockup item={item} />
-              ) : (
-                <SquareLockup item={item} />
-              )}
-            </li>
-          ))}
+          {grid.map((item, i) => {
+            const key = `${item.id}-${i}`;
+            const card = item.kind === 'artist' ? <CircleLockup item={item} />
+              : item.wide ? <VideoLockup item={item} /> : <SquareLockup item={item} />;
+            if (section === 'playlists' && item.kind === 'playlist' && !isSystemPlaylist(item.id)) {
+              return <LibraryPlaylistCard key={key} id={item.id} title={item.title}>{card}</LibraryPlaylistCard>;
+            }
+            return <li key={key}>{card}</li>;
+          })}
         </ul>
       )}
       {tracks.length > 0 && (

@@ -264,7 +264,8 @@ func TestQueueOperationsDoNotIncrementPlaybackSeq(t *testing.T) {
 	memberId := "mem-1"
 
 	// 1. SetQueue
-	ps.SetQueue(&memberId, []*Track{t0, t1, t2, t3}, 0)
+	member := &Member{MemberId: memberId}
+	ps.SetQueue(member, []*Track{t0, t1, t2, t3}, 0)
 	if ps.Seq != playbackSeq {
 		t.Fatalf("SetQueue should not increment playback Seq, got %d vs %d", ps.Seq, playbackSeq)
 	}
@@ -287,7 +288,7 @@ func TestQueueOperationsDoNotIncrementPlaybackSeq(t *testing.T) {
 	// 3. AddUpcoming
 	t4 := &Track{VideoId: "t4", Title: "T4"}
 	qSeq = ps.QueueSeq
-	ok, _ := ps.AddUpcoming(&memberId, []*Track{t4}, false)
+	ok, _ := ps.AddUpcoming(member, []*Track{t4}, false)
 	if !ok {
 		t.Fatalf("AddUpcoming failed")
 	}
@@ -420,6 +421,45 @@ func TestHostOnlyControlTravelsOnTheSnapshot(t *testing.T) {
 	}
 	if wire := p.ToWire(); wire["hostOnlyControl"] != true {
 		t.Errorf("a joining device must learn the party is locked, got %v", wire["hostOnlyControl"])
+	}
+}
+
+func TestQueueContributorFollowsEntry(t *testing.T) {
+	p := NewParty("ABC123")
+	avatar := "https://example.com/alice.png"
+	alice, _ := p.Join("alice", "alice-device", "Alice", &avatar)
+	bob, _ := p.Join("bob", "bob-device", "Bob", nil)
+	ps := p.Playback
+	ps.StartQueue(alice, []*Track{{VideoId: "current"}}, 0, 0, true)
+	ps.AddUpcoming(alice, []*Track{{VideoId: "repeat"}}, false)
+	ps.AddUpcoming(bob, []*Track{{VideoId: "repeat"}, {VideoId: "auto", FromAutoplay: true}}, true)
+	aliceEntry, bobEntry := ps.Queue[3], ps.Queue[1]
+	if aliceEntry.QueueEntryId == bobEntry.QueueEntryId || ps.Queue[2].AddedBy != nil {
+		t.Fatal("repeats need distinct IDs and AutoPlay should have no contributor")
+	}
+	if !ps.MoveUpcoming(&bob.MemberId, 3, 1, "repeat") || ps.Queue[1] != aliceEntry {
+		t.Fatal("moving a repeat should retain its entry")
+	}
+	p.Remove(alice.MemberId)
+	// Starting a different song can retain just one of the repeats.
+	ps.StartQueue(bob, []*Track{
+		{VideoId: "new"},
+		{VideoId: "repeat", QueueEntryId: aliceEntry.QueueEntryId},
+		{VideoId: "repeat"},
+	}, 0, 0, true)
+	retained, added := ps.Queue[1], ps.Queue[2]
+	if retained.QueueEntryId != aliceEntry.QueueEntryId || retained.AddedBy.MemberId != alice.MemberId ||
+		retained.AddedBy.DisplayName != "Alice" || *retained.AddedBy.AvatarUrl != avatar {
+		t.Fatalf("retained entry lost Alice's attribution: %+v", retained)
+	}
+	if added.QueueEntryId == bobEntry.QueueEntryId || added.AddedBy.MemberId != bob.MemberId {
+		t.Fatalf("new repeat should belong to Bob: %+v", added)
+	}
+	// Older clients send the whole queue without IDs for adds and edits.
+	ps.SetQueue(bob, []*Track{{VideoId: "new"}, {VideoId: "repeat"}, {VideoId: "repeat"}, {VideoId: "extra"}}, 0)
+	if ps.Queue[1].AddedBy.MemberId != alice.MemberId || ps.Queue[2].AddedBy.MemberId != bob.MemberId ||
+		ps.Queue[3].AddedBy.MemberId != bob.MemberId {
+		t.Fatal("a legacy queue update should retain matched contributors and attribute new rows")
 	}
 }
 

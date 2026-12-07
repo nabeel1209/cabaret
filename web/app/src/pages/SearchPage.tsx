@@ -1,3 +1,5 @@
+import { PageHeader } from '@/components/PageHeader';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useMenuTrigger } from '@/components/Menu';
 import { PrefetchLink } from '@/components/PrefetchLink';
@@ -11,8 +13,8 @@ import { TrackMenu } from '@/components/music/TrackMenu';
 import { EmptyState, LoadError, NeedsExtension } from '@/components/music/States';
 import { useCategories, useSearch, useYouTubeReady } from '@/data/music/queries';
 import type { MusicItem, SearchResults, Shelf } from '@/data/music/types';
-import { SkeletonBlock, SkeletonLine } from '@/components/Skeleton';
-import { ShelfSkeleton } from '@/skeletons/ShelfSkeleton';
+import { filters, searchBar, searchFilterRow, sectionTitle, top, topArtworkSize, topCard, topGrid, topMenu, topText } from '@/components/music/searchLayout';
+import { CategorySkeleton, ResultsSkeleton } from '@/skeletons/SearchSkeleton';
 
 const KIND_LABEL: Record<MusicItem['kind'], string> = {
   song: 'Song',
@@ -26,7 +28,9 @@ const KIND_LABEL: Record<MusicItem['kind'], string> = {
   unknown: '',
 };
 
-/** Apple's result shelves, in its order, from results grouped by kind. */
+type Filter = (typeof filters)[number][0];
+
+/** The existing result shelves, in their catalogue order. */
 function shelvesFor(results: SearchResults): Shelf[] {
   const shelf = (title: string, items: MusicItem[], layout: Shelf['layout']): Shelf | null =>
     items.length ? { title, strapline: null, layout, items, seeAll: null } : null;
@@ -39,28 +43,14 @@ function shelvesFor(results: SearchResults): Shelf[] {
   ].filter((s): s is Shelf => !!s);
 }
 
-const sectionTitle = 'mx-(--body-gutter) mt-3 type-title-2-emphasized';
-// Top Results: 3 columns, gap 20px; 118px cards with 90px artwork.
-const topGrid =
-  'mx-(--body-gutter) mt-3 mb-8 grid grid-cols-3 gap-5 max-lg:grid-cols-2 max-[607px]:grid-cols-[minmax(0,1fr)] max-[607px]:gap-1';
-// The card is a relative box and the play/link layer fills it: a playable
-// item's track menu is a sibling over the card's bottom-right corner, because a
-// button can't be nested inside the card's own link or button.
-const topCard = 'group/top relative rounded-[8px] bg-quinary hover:bg-quaternary';
-const top =
-  'grid min-h-[118px] w-full grid-cols-[90px_minmax(0,1fr)] items-center gap-x-3.5 px-3 py-3.5 text-left';
-const topMenu =
-  'absolute right-2 bottom-2 z-3 grid size-7 place-items-center rounded-full text-key opacity-0 transition-opacity duration-100 ease-in group-hover/top:opacity-100 focus-visible:opacity-100 hover:bg-quinary data-open:opacity-100';
-const topText = 'flex min-w-0 flex-col gap-0.5';
-
 function TopResult({ item }: { item: MusicItem }) {
   const href = hrefFor(item);
   const playable = item.kind === 'song' || item.kind === 'video';
   const menu = useMenuTrigger();
   const body = (
     <>
-      <div className="w-[90px]">
-        <Artwork src={item.thumbnail} displayWidth={90} radius={item.kind === 'artist' ? '50%' : 'var(--radius-artwork-small)'} />
+      <div>
+        <Artwork src={item.thumbnail} displayWidth={topArtworkSize} radius={item.kind === 'artist' ? '50%' : 'var(--radius-artwork-small)'} />
       </div>
       <div className={playable ? `${topText} pr-9` : topText}>
         <span className="line-clamp-2 type-title-3">{item.title}</span>
@@ -86,31 +76,9 @@ function TopResult({ item }: { item: MusicItem }) {
   );
 }
 
-function ResultsSkeleton() {
-  return (
-    <div aria-busy="true">
-      <div className={sectionTitle}>
-        <SkeletonLine lineHeight={22} fontSize={17} width={130} />
-      </div>
-      <div className={topGrid} aria-hidden="true">
-        {Array.from({ length: 6 }, (_, i) => (
-          <div key={i} className={`${topCard} ${top}`}>
-            <SkeletonBlock width={90} height={90} radius="var(--radius-artwork-small)" />
-            <div className={topText}>
-              <SkeletonLine lineHeight={20} fontSize={15} width="70%" />
-              <SkeletonLine lineHeight={15} fontSize={12} width="40%" />
-            </div>
-          </div>
-        ))}
-      </div>
-      <ShelfSkeleton kind="circle" />
-      <ShelfSkeleton kind="square" />
-    </div>
-  );
-}
-
 function Results({ query }: { query: string }) {
   const search = useSearch(query);
+  const [filter, setFilter] = useState<Filter>('all');
   if (search.isError) return <LoadError error={search.error} onRetry={() => void search.refetch()} />;
   if (!search.data) return <ResultsSkeleton />;
   const results = search.data;
@@ -120,7 +88,14 @@ function Results({ query }: { query: string }) {
   }
   return (
     <>
-      {results.top.length > 0 && (
+      <div className={searchFilterRow} role="group" aria-label="Filter search results">
+        {filters.map(([value, label]) => (
+          <button type="button" key={value} className="filter-chip" aria-pressed={filter === value} onClick={() => setFilter(value)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {filter === 'all' && results.top.length > 0 && (
         <section aria-label="Top Results">
           <h2 className={sectionTitle}>Top Results</h2>
           <div className={topGrid}>
@@ -130,7 +105,8 @@ function Results({ query }: { query: string }) {
           </div>
         </section>
       )}
-      <Shelves shelves={shelves} />
+      <Shelves shelves={filter === 'all' ? shelves : shelves.filter((shelf) => shelf.title.toLowerCase() === filter)} />
+      {filter !== 'all' && !results[filter].length && <EmptyState title={`No ${filter} found`} />}
     </>
   );
 }
@@ -138,15 +114,7 @@ function Results({ query }: { query: string }) {
 function Landing() {
   const categories = useCategories();
   if (categories.isError) return <LoadError error={categories.error} onRetry={() => void categories.refetch()} />;
-  if (!categories.data) {
-    return (
-      <div className="mx-(--body-gutter) mt-[46px] mb-8 grid grid-cols-4 gap-5" aria-busy="true">
-        {Array.from({ length: 12 }, (_, i) => (
-          <SkeletonBlock key={i} aspectRatio="16 / 9" radius="var(--radius-artwork-large)" />
-        ))}
-      </div>
-    );
-  }
+  if (!categories.data) return <CategorySkeleton />;
   return <CategoryTiles groups={categories.data.map((g) => ({ ...g, title: g.title || 'Browse Categories' }))} />;
 }
 
@@ -158,15 +126,11 @@ export default function SearchPage() {
 
   return (
     <>
-      {/*
-        The sticky scope bar holding the field (report §6: 62px, padding 12px 0). Its glass sits on
-        a layer behind it, not on the bar: an element with a backdrop-filter is a backdrop root, so
-        the suggestions inside it could only blur the bar itself and showed the page underneath unblurred.
-      */}
-      <div className="sticky top-0 z-[calc(var(--z-default)+5)] flex justify-center px-(--body-gutter) py-3 before:absolute before:inset-0 before:-z-1 before:bg-header-material before:[backdrop-filter:saturate(180%)_blur(20px)]">
+      <PageHeader title="Search" />
+      <div className={searchBar}>
         <SearchField initial={query} onSearch={(q) => setParams(q ? { q } : {})} />
       </div>
-      {missing ? <NeedsExtension what="and search YouTube Music" /> : query ? <Results query={query} /> : <Landing />}
+      {missing ? <NeedsExtension what="and search YouTube Music" /> : query ? <Results key={query} query={query} /> : <Landing />}
     </>
   );
 }

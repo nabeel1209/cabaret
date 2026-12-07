@@ -1,25 +1,24 @@
 /** The web player's production origin. */
-export const PRODUCTION_ORIGIN = 'https://bitchord.in';
+export const PRODUCTION_ORIGIN = 'https://music.beel.my.id';
 
-/** The same site at its Cloudflare Pages address (the production branch's deploy). */
-const PAGES_ORIGIN = 'https://bitchord-8bw.pages.dev';
+/** Origins older versions of the extension already supported. */
+const UPSTREAM_ORIGINS = ['https://bitchord.in', 'https://bitchord-8bw.pages.dev'];
 
-/** The Vite dev server, accessed directly or through the fork's HTTPS host. */
-const DEV_ORIGINS = ['http://localhost:8011', 'https://music.beel.my.id'];
+const DEV_ORIGIN = 'http://localhost:8011';
 
 /**
  * The web app origins this extension serves. Every message is checked against
  * this list, and it becomes externally_connectable (Chromium), the relay's
  * content-script matches (Firefox) and the DNR rules' initiatorDomains.
  *
- * The default list includes bitchord.in and its pages.dev address. It also
- * includes the dev server origins outside store builds (BITCHORD_STORE_BUILD=1).
+ * The list includes Cabaret and the upstream web addresses by default. It also
+ * includes the dev server outside store builds (BITCHORD_STORE_BUILD=1).
  * BITCHORD_SITE_ORIGINS (comma-separated) replaces the list. The first origin
  * is the one the popup and homepage_url link to.
  */
 export const SITE_ORIGINS: string[] = (
   process.env.BITCHORD_SITE_ORIGINS ??
-  [PRODUCTION_ORIGIN, PAGES_ORIGIN, ...(process.env.BITCHORD_STORE_BUILD === '1' ? [] : DEV_ORIGINS)].join(',')
+  [PRODUCTION_ORIGIN, ...UPSTREAM_ORIGINS, ...(process.env.BITCHORD_STORE_BUILD === '1' ? [] : [DEV_ORIGIN])].join(',')
 )
   .split(',')
   .map((o) => o.trim().replace(/\/+$/, ''))

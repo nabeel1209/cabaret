@@ -1,9 +1,11 @@
-import { party, useParty } from '@/party/listenTogether';
 import { Infinity as InfinityIcon, MoreHorizontal, X } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Menu, MenuHeader, MenuItem, MenuSeparator, useMenuTrigger } from '@/components/Menu';
+import { Tooltip } from '@/components/Tooltip';
 import { Artwork } from '@/components/music/Artwork';
 import { formatDuration } from '@/components/music/links';
+import { PartyAvatar } from '@/party/PartyAvatar';
+import { party, useParty } from '@/party/listenTogether';
 import { autoplaySectionStart, upcomingUserQueueIndices, type QueueEntry } from '@/playback/queue/timeline';
 import { CROSSFADE_CHOICES, usePlayer } from '@/state/player';
 import { QueueParty } from './QueueParty';
@@ -12,7 +14,7 @@ import { QueueParty } from './QueueParty';
 const square = 'grid size-7 place-items-center rounded-[6px] text-secondary hover:bg-quinary aria-pressed:text-key';
 const list = 'flex flex-col';
 
-/** A row: 55px, [art] 40px [title] 1fr [right] 40px, gap 12px, radius 6px; a key-colour line where a drag would drop. */
+/** A track row with artwork, title, and a line where a drag would drop. */
 function Row({
   entry,
   at,
@@ -30,10 +32,12 @@ function Row({
   const { origin, close, trigger, onContextMenu } = useMenuTrigger();
   const [over, setOver] = useState(false);
   const { track } = entry;
+  const contributor = entry.partyTrack?.addedBy;
+  const contributorLabel = contributor ? `Added by ${contributor.displayName || 'Someone'}` : null;
 
   return (
     <li
-      className="group/row relative grid h-[55px] grid-cols-[40px_minmax(0,1fr)_40px] items-center gap-x-3 rounded-row px-2.5 hover:bg-quinary data-dragging:opacity-40 data-over:before:absolute data-over:before:inset-x-2.5 data-over:before:-top-px data-over:before:border-t-2 data-over:before:border-t-key"
+      className="group/row relative grid h-(--track-row-height) grid-cols-[var(--track-art-size)_minmax(0,1fr)_36px] items-center gap-x-2 rounded-row px-2 hover:bg-quinary data-dragging:opacity-40 data-over:before:absolute data-over:before:inset-x-2 data-over:before:-top-px data-over:before:border-t-2 data-over:before:border-t-key"
       data-over={over || undefined}
       data-dragging={dragging || undefined}
       draggable
@@ -54,8 +58,8 @@ function Row({
       onDoubleClick={() => jumpTo(at)}
       onContextMenu={onContextMenu}
     >
-      <div className="relative size-10">
-        <Artwork src={track.thumbnail} displayWidth={40} radius="var(--radius-artwork-small)" />
+      <div className="relative size-(--track-art-size)">
+        <Artwork src={track.thumbnail} displayWidth={36} radius="var(--radius-artwork-small)" />
         {/* The ✕ over the artwork's top-left, on hover. */}
         <button
           className="absolute -top-1.5 -left-1.5 hidden size-[22px] place-items-center rounded-full bg-thick-material text-primary shadow-[0_1px_3px_#0004] [backdrop-filter:blur(10px)] group-hover/row:grid"
@@ -65,9 +69,20 @@ function Row({
           <X size={12} strokeWidth={3} />
         </button>
       </div>
-      <button className="flex min-w-0 flex-col text-start" onClick={() => jumpTo(at)} aria-label={`Play ${track.title}`}>
-        <span className="truncate type-body text-primary">{track.title}</span>
-        <span className="truncate type-body text-secondary">{track.artists.map((a) => a.name).join(', ')}</span>
+      <button
+        className="flex min-w-0 flex-col text-start"
+        onClick={() => jumpTo(at)}
+        aria-label={contributorLabel ? `Play ${track.title}. ${contributorLabel}` : `Play ${track.title}`}
+      >
+        <span className="truncate type-body-reduced text-primary">{track.title}</span>
+        <span className="flex w-full items-center gap-1.5 type-body text-secondary">
+          {contributor && (
+            <span className="flex shrink-0" data-tooltip={contributorLabel ?? undefined}>
+              <PartyAvatar name={contributor.displayName} url={contributor.avatarUrl} size={16} />
+            </span>
+          )}
+          <span className="truncate">{track.artists.map((a) => a.name).join(', ')}</span>
+        </span>
       </button>
       <div className="relative grid items-center justify-items-end">
         <span className="type-body tabular-nums text-secondary group-hover/row:invisible group-has-[[data-open]]/row:invisible">{formatDuration(track.durationSec)}</span>
@@ -83,6 +98,7 @@ function Row({
       </div>
       {origin && (
         <Menu {...origin} onClose={close} label={track.title}>
+          {contributorLabel && <MenuHeader>{contributorLabel}</MenuHeader>}
           <MenuItem onSelect={() => (close(), jumpTo(at))}>Play Now</MenuItem>
           <MenuItem
             onSelect={() => {
@@ -109,7 +125,8 @@ function Row({
 }
 
 /** Apple's Up Next (report §7), over the three-tier queue: what's next, then AutoPlay's section. */
-export function UpNext() {
+export function UpNext({ closeButton }: { closeButton?: ReactNode }) {
+  const panel = useRef<HTMLDivElement>(null);
   const queue = usePlayer((s) => s.queue);
   const index = usePlayer((s) => s.index);
   const localAutoplay = usePlayer((s) => s.autoplay);
@@ -130,7 +147,7 @@ export function UpNext() {
   const upcoming = queue.map((entry, at) => ({ entry, at })).filter(({ at }) => at > index);
   const beforeAutoplay = upcoming.filter(({ at }) => at < autoplayAt);
   const afterAutoplay = upcoming.filter(({ at }) => at >= autoplayAt);
-  const playingFrom = queue[index]?.source?.title;
+  const playingFrom = inParty ? null : queue[index]?.source?.title;
 
   const rows = (items: typeof upcoming) =>
     items.map(({ entry, at }) => (
@@ -148,9 +165,10 @@ export function UpNext() {
     ));
 
   return (
-    <>
-      <div className="flex items-center gap-1.5 px-5 pt-[23px] pb-3">
-        <h3 className="flex-1 type-title-2-emphasized">Up Next</h3>
+    <div ref={panel} className="flex min-h-0 flex-1 flex-col">
+      <Tooltip scope={panel} placement="above" />
+      <div className="flex items-center gap-1.5 px-(--panel-padding) pt-5 pb-2">
+        <h3 className="flex-1 type-large-title-emphasized">Up Next</h3>
         {canClear && (
           <button className="mr-1 type-title-3 text-key" onClick={clearUpNext}>
             Clear
@@ -168,6 +186,7 @@ export function UpNext() {
         <button className={square} aria-label="Playback options" {...trigger}>
           <MoreHorizontal size={16} />
         </button>
+        {closeButton}
         {origin && (
           <Menu {...origin} onClose={close} label="Playback options">
             <MenuHeader>Crossfade</MenuHeader>
@@ -182,32 +201,34 @@ export function UpNext() {
           </Menu>
         )}
       </div>
-      <QueueParty />
-      {playingFrom && <p className="truncate px-5 pb-2 type-callout text-secondary">Playing from {playingFrom}</p>}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-12 [scrollbar-width:thin]">
+        <QueueParty />
+        {playingFrom && <p className="shrink-0 truncate px-(--panel-padding) pb-2 type-body-reduced text-secondary">Playing from {playingFrom}</p>}
 
-      {upcoming.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pb-20 text-center type-callout text-secondary">
-          <p className="type-callout-emphasized">Nothing in Up Next</p>
-          <p>
-            {autoplay && repeat === 'off' && index >= 0
-              ? 'AutoPlay is finding similar music.'
-              : 'Songs you play next appear here.'}
-          </p>
-        </div>
-      ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-[120px] [scrollbar-width:thin]">
-          <ol className={list}>{rows(beforeAutoplay)}</ol>
-          {afterAutoplay.length > 0 && (
-            <>
-              <h4 className="mx-2.5 mt-[18px] mb-0.5 flex items-center gap-1.5 type-callout-emphasized">
-                <InfinityIcon size={14} strokeWidth={2.4} /> AutoPlay
-              </h4>
-              <p className="mx-2.5 mb-2 type-callout text-secondary">Similar music, from YouTube Music’s radio.</p>
-              <ol className={list}>{rows(afterAutoplay)}</ol>
-            </>
-          )}
-        </div>
-      )}
-    </>
+        {upcoming.length === 0 ? (
+          <div className="flex min-h-24 flex-1 flex-col items-center justify-center gap-2 px-(--panel-padding) text-center type-callout text-secondary">
+            <p className="type-callout-emphasized">Nothing in Up Next</p>
+            <p>
+              {autoplay && repeat === 'off' && index >= 0
+                ? 'AutoPlay is finding similar music.'
+                : 'Songs you play next appear here.'}
+            </p>
+          </div>
+        ) : (
+          <div className="px-2">
+            <ol className={list}>{rows(beforeAutoplay)}</ol>
+            {afterAutoplay.length > 0 && (
+              <>
+                <h4 className="mx-2.5 mt-[18px] mb-0.5 flex items-center gap-1.5 type-callout-emphasized">
+                  <InfinityIcon size={14} strokeWidth={2.4} /> AutoPlay
+                </h4>
+                <p className="mx-2.5 mb-2 type-callout text-secondary">Similar music, from YouTube Music’s radio.</p>
+                <ol className={list}>{rows(afterAutoplay)}</ol>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

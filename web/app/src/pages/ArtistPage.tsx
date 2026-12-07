@@ -1,6 +1,9 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { useParams } from 'react-router';
+import { PageBack } from '@/components/PageBack';
 import { PlayIcon } from '@/components/icons/Transport';
+import { ShareButton } from '@/components/music/ShareMenu';
+import { ArtistHero, artistHeroAspect, artistNameType } from '@/components/music/ArtistHero';
 import { Artwork } from '@/components/music/Artwork';
 import { browseHref } from '@/components/music/links';
 import { playList } from '@/components/music/play';
@@ -8,14 +11,7 @@ import { Shelves, TrackShelf } from '@/components/music/ShelfView';
 import { LoadError, NeedsExtension } from '@/components/music/States';
 import { requestAppleAccess, useAppleArtistArt, useUngrantedAppleOrigins, type AppleArtistArt } from '@/data/apple/artistArt';
 import { useArtist, useYouTubeReady } from '@/data/music/queries';
-import type { ArtworkColor } from '@/lib/artworkColor';
-import { usePageTint } from '@/lib/usePageTint';
 import { ArtistSkeleton } from '@/skeletons/PageSkeletons';
-
-function luminance(color: string): number {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255);
-  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-}
 
 /**
  * The name, or Apple's title logo in its place (AppleArtistArt.kt). Until the
@@ -28,7 +24,7 @@ function ArtistName({ name, apple }: { name: string; apple: AppleArtistArt | nul
   const logoShown = !!logo && shown === logo;
   return (
     <h1
-      className="type-header-emphasized text-[clamp(34px,5vw,64px)] leading-[1.05] [text-shadow:0_2px_20px_#00000059] data-logo:w-full data-logo:[text-shadow:none]"
+      className={`${artistNameType} [text-shadow:0_2px_20px_#00000059] data-logo:w-full data-logo:[text-shadow:none]`}
       data-logo={logoShown || undefined}
     >
       {!logoShown && name}
@@ -54,8 +50,8 @@ function ArtistName({ name, apple }: { name: string; apple: AppleArtistArt | nul
 /**
  * An artist (report §4): full-bleed hero with the name and Play, Top Songs,
  * then shelves. Where Apple Music has the artist, the page takes Apple's
- * header as the phone does: its photograph, its title logo over it, its
- * colour behind the whole page, and its colour on the Play button.
+ * header as the phone does: its photograph, its title logo over it, and its
+ * colour on the Play button.
  */
 export default function ArtistPage() {
   const id = decodeURIComponent(useParams().id ?? '');
@@ -63,24 +59,19 @@ export default function ArtistPage() {
   const artist = useArtist(id);
   const apple = useAppleArtistArt(artist.data?.name);
   const appleUngranted = useUngrantedAppleOrigins();
-  const tint = useMemo<ArtworkColor | null>(
-    () => (apple ? { background: apple.background, dark: luminance(apple.background) < 0.6 } : null),
-    [apple],
-  );
-  usePageTint(tint);
-
-  if (missing) return <NeedsExtension />;
-  if (artist.isError) return <LoadError error={artist.error} onRetry={() => void artist.refetch()} />;
+  if (missing) return <><PageBack /><NeedsExtension /></>;
+  if (artist.isError) {
+    return <><PageBack /><LoadError error={artist.error} onRetry={() => void artist.refetch()} /></>;
+  }
   if (!artist.data) return <ArtistSkeleton />;
 
   const data = artist.data;
   const topSongs = { title: `${data.name}: Top Songs`, type: 'artist' as const, id: data.id };
   return (
     <>
-      {/* The hero (report §4): full-bleed, ~1.93:1 of the content column, the name and actions centred near the bottom. */}
-      <header className="relative max-h-[70vh] overflow-hidden">
+      <ArtistHero artwork={
         <div className="relative w-full">
-          <Artwork src={data.heroImage} displayWidth={1200} aspect={1165 / 604} eager />
+          <Artwork src={data.heroImage} displayWidth={1200} aspect={artistHeroAspect} eager />
           {/* Apple's photograph fades in over YouTube's once it arrives. */}
           {apple && (
             <img
@@ -93,45 +84,39 @@ export default function ArtistPage() {
             />
           )}
         </div>
-        {/* The image melts into the page at the bottom (Apple's masked blur frame), into Apple's colour when the page is tinted with it. */}
-        <div
-          className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,transparent_45%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_70%,transparent)_80%,var(--page-tint,var(--pageBG))_100%)]"
-          aria-hidden="true"
-        />
-        <div className="absolute inset-x-0 bottom-6 flex flex-col items-center gap-1.5 px-(--body-gutter) text-center">
-          <ArtistName name={data.name} apple={apple} />
-          {data.audience && <p className="type-callout-emphasized text-secondary">{data.audience}</p>}
-          <button
-            // The 56px key-colour play button.
-            className="mt-2.5 grid size-14 place-items-center rounded-full bg-(--play-fill,var(--keyColorBG)) text-(--play-glyph,#fff) shadow-[0_2px_6px_-4px_#0006,inset_0_0_2px_#ffffff1a] disabled:opacity-40 enabled:hover:scale-[1.04]"
-            // Apple's fill for the Play circle, with the triangle in the page's colour,
-            // as the phone cuts it out of the circle; white without a key colour.
-            style={
-              apple
-                ? ({ '--play-fill': apple.keyColor ?? '#ffffff', '--play-glyph': apple.background } as CSSProperties)
-                : undefined
-            }
-            aria-label={`Play ${data.name}`}
-            disabled={!data.topSongs.length}
-            onClick={() => playList(data.topSongs, 0, { source: topSongs })}
-          >
-            <PlayIcon size={26} />
-          </button>
-          {!apple && appleUngranted.length > 0 && (
-            // The lyrics panel's permission notice, as a pill over the photograph.
-            <div className="mt-3 flex items-center gap-2.5 rounded-[999px] bg-[#0000004d] py-1.5 pr-2 pl-3.5 type-callout text-[#ffffffcc] [backdrop-filter:blur(20px)_saturate(1.6)]">
-              <span>Apple Music artist art needs the extension’s permission.</span>
-              <button
-                className="flex-none rounded-[999px] bg-[#ffffff26] px-2.5 py-1 type-callout-emphasized text-white hover:bg-[#ffffff40]"
-                // Stays until the extension confirms the grant (checked when this tab comes back).
-                onClick={requestAppleAccess}
-              >
-                Allow
-              </button>
-            </div>
-          )}
-        </div>
-      </header>
+      }>
+        <ArtistName name={data.name} apple={apple} />
+        {data.audience && <p className="type-callout-emphasized text-secondary">{data.audience}</p>}
+        <button
+          className="mt-2 grid size-11 place-items-center rounded-full bg-(--play-fill,var(--keyColorBG)) text-(--play-glyph,var(--on-accent)) shadow-[0_2px_6px_-4px_#0006,inset_0_0_2px_#ffffff1a] disabled:opacity-40 enabled:hover:scale-[1.04]"
+          // Apple's fill for the Play circle, with the triangle in the page's colour,
+          // as the phone cuts it out of the circle; white without a key colour.
+          style={
+            apple
+              ? ({ '--play-fill': apple.keyColor ?? '#ffffff', '--play-glyph': apple.background } as CSSProperties)
+              : undefined
+          }
+          aria-label={`Play ${data.name}`}
+          disabled={!data.topSongs.length}
+          onClick={() => playList(data.topSongs, 0, { source: topSongs })}
+        >
+          <PlayIcon size={26} />
+        </button>
+        <ShareButton target={{ kind: 'artist', id, title: data.name }} />
+        {!apple && appleUngranted.length > 0 && (
+          // The lyrics panel's permission notice, as a pill over the photograph.
+          <div className="mt-3 flex items-center gap-2.5 rounded-[999px] bg-[#0000004d] py-1.5 pr-2 pl-3.5 type-callout text-[#ffffffcc] [backdrop-filter:blur(20px)_saturate(1.6)]">
+            <span>Apple Music artist art needs the extension’s permission.</span>
+            <button
+              className="flex-none rounded-[999px] bg-[#ffffff26] px-2.5 py-1 type-callout-emphasized text-white hover:bg-[#ffffff40]"
+              // Stays until the extension confirms the grant (checked when this tab comes back).
+              onClick={requestAppleAccess}
+            >
+              Allow
+            </button>
+          </div>
+        )}
+      </ArtistHero>
 
       {data.topSongs.length > 0 && (
         <TrackShelf

@@ -1,22 +1,27 @@
+import type { ReactNode } from 'react';
+import { useParams } from 'react-router';
+import { isLibrarySection, LIBRARY_SECTIONS } from '@/data/music/library';
+import { seeAllGrid, seeAllTracks } from '@/pages/pageStyles';
 import { PageHeader } from '@/components/PageHeader';
 import { SkeletonBlock, SkeletonLine } from '@/components/Skeleton';
-import { DetailSkeleton } from './DetailSkeleton';
-import { ShelfSkeleton } from './ShelfSkeleton';
+import { ArtistHero, artistHeroAspect, artistNameType } from '@/components/music/ArtistHero';
+import { DetailSkeleton, TrackListSkeleton } from './DetailSkeleton';
+import { ShelfItemSkeleton, ShelfSkeleton } from './ShelfSkeleton';
 
 // Route fallbacks. They live in the main bundle, so a route's skeleton shows
 // before its own chunk has loaded. The title is real text: it's known up front.
 
-const sectionTitle = 'mx-(--body-gutter) mt-3';
-
-export function HomeSkeleton() {
+export function HomeSkeleton({ header = <PageHeader title="Home" /> }: { header?: ReactNode } = {}) {
   return (
-    <div aria-busy="true">
-      <PageHeader title="Home" />
-      <ShelfSkeleton kind="editorial" />
-      <ShelfSkeleton kind="tracks" />
-      <ShelfSkeleton kind="square" />
-      <ShelfSkeleton kind="square" />
-    </div>
+    <>
+      {header}
+      <div aria-busy="true">
+        <ShelfSkeleton kind="square" />
+        <ShelfSkeleton kind="tracks" />
+        <ShelfSkeleton kind="square" />
+        <ShelfSkeleton kind="square" />
+      </div>
+    </>
   );
 }
 
@@ -24,31 +29,10 @@ export function NewSkeleton() {
   return (
     <div aria-busy="true">
       <PageHeader title="New" />
-      <ShelfSkeleton kind="editorial" title={false} />
+      <ShelfSkeleton kind="square" />
       <ShelfSkeleton kind="tracks" />
       <ShelfSkeleton kind="square" />
-      <ShelfSkeleton kind="square" />
-    </div>
-  );
-}
-
-export function SearchSkeleton() {
-  return (
-    <div aria-busy="true">
-      <div className="flex justify-center px-(--body-gutter) py-3" aria-hidden="true">
-        <SkeletonBlock width="min(492px, 100%)" height={38} radius="var(--radius-pill)" />
-      </div>
-      <div className={sectionTitle} aria-hidden="true">
-        <SkeletonLine lineHeight={22} fontSize={17} width={160} />
-      </div>
-      <div
-        className="mx-(--body-gutter) mt-3 mb-8 grid grid-cols-[repeat(4,1fr)] gap-5 max-lg:grid-cols-[repeat(3,1fr)] max-[607px]:grid-cols-[repeat(2,1fr)]"
-        aria-hidden="true"
-      >
-        {Array.from({ length: 16 }, (_, i) => (
-          <SkeletonBlock key={i} aspectRatio="16 / 9" radius="var(--radius-artwork-large)" />
-        ))}
-      </div>
+      <ShelfSkeleton kind="video" />
     </div>
   );
 }
@@ -58,14 +42,18 @@ export function AlbumSkeleton() {
 }
 
 export function PlaylistSkeleton() {
-  return <DetailSkeleton rowArtwork rows={10} />;
+  return <DetailSkeleton variant="playlist" />;
 }
 
 export function ArtistSkeleton() {
   return (
     <div aria-busy="true">
-      {/* The artist hero is ~1.93:1 of the content column (604px tall at 1165px). */}
-      <SkeletonBlock className="aspect-[1165/604] max-h-[70vh] w-full" radius={0} />
+      <ArtistHero artwork={<SkeletonBlock className="w-full" aspectRatio={artistHeroAspect} radius={0} />}>
+        <div className={`flex h-[1.1em] items-center ${artistNameType}`} aria-hidden="true">
+          <SkeletonBlock width="min(9em, 72vw)" height=".75em" radius={4} />
+        </div>
+        <SkeletonBlock className="mt-2 size-11" radius="50%" />
+      </ArtistHero>
       <ShelfSkeleton kind="tracks" />
       <ShelfSkeleton kind="square" />
       <ShelfSkeleton kind="square" />
@@ -74,10 +62,71 @@ export function ArtistSkeleton() {
   );
 }
 
-export function PlainSkeleton() {
+export function CollectionSkeleton({ kind = 'square' }: { kind?: 'square' | 'circle' | 'video' }) {
   return (
-    <div aria-busy="true" className={sectionTitle}>
-      <SkeletonLine lineHeight={40} fontSize={34} width={220} style={{ marginTop: 32 }} />
+    <ul className={seeAllGrid} data-wide={kind === 'video' || undefined} aria-hidden="true">
+      {Array.from({ length: 12 }, (_, i) => (
+        <li key={i}><ShelfItemSkeleton kind={kind} /></li>
+      ))}
+    </ul>
+  );
+}
+
+export function BrowseSkeleton() {
+  return (
+    <div aria-busy="true">
+      <PageHeader title="Browse" />
+      <CollectionSkeleton />
     </div>
+  );
+}
+
+export function LibrarySkeleton({ header }: { header?: ReactNode }) {
+  const { section = '' } = useParams();
+  if (!isLibrarySection(section)) return null;
+  return (
+    <div aria-busy="true">
+      {header ?? <PageHeader title={LIBRARY_SECTIONS[section].title} action={section === 'playlists' ? <ImportActionSkeleton /> : undefined} />}
+      {section === 'recent' || section === 'songs' ? (
+        <div className={seeAllTracks}><TrackListSkeleton variant="playlist" /></div>
+      ) : (
+        <CollectionSkeleton kind={section === 'artists' ? 'circle' : 'square'} />
+      )}
+    </div>
+  );
+}
+
+export function SpotifySkeleton({ header }: { header?: ReactNode }) {
+  return (
+    <div aria-busy="true">
+      {header ?? (
+        <>
+          <PageHeader title="Spotify" />
+          <div className="mx-(--body-gutter) my-3 inline-block"><SkeletonLine lineHeight={16} fontSize={13} width={116} /></div>
+        </>
+      )}
+      <CollectionSkeleton />
+    </div>
+  );
+}
+
+function ImportActionSkeleton() {
+  return <SkeletonBlock width={155} height="var(--control-height)" radius="var(--radius-pill)" />;
+}
+
+export function FeaturedPlaylistSkeleton() {
+  return (
+    <section className="home-feature" aria-busy="true" aria-label="Loading featured playlist">
+      <div className="home-feature-art"><SkeletonBlock className="size-full" radius={0} /></div>
+      <div className="home-feature-copy">
+        <SkeletonLine lineHeight={15} fontSize={12} width={106} />
+        <SkeletonLine lineHeight={26} fontSize={22} width="85%" />
+        <SkeletonLine lineHeight={18} fontSize={13} width="70%" />
+        <div className="flex flex-wrap gap-2">
+          <SkeletonBlock width={104} height="var(--control-height)" radius="var(--radius-pill)" />
+          <SkeletonBlock width={102} height="var(--control-height)" radius="var(--radius-pill)" />
+        </div>
+      </div>
+    </section>
   );
 }

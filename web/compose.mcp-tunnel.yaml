@@ -1,0 +1,6 @@
+services:
+  mcp:
+    environment:
+      BITCHORD_MCP_ORIGIN: "${BITCHORD_MCP_ORIGIN:?Set BITCHORD_MCP_ORIGIN to the HTTPS origin of the MCP tunnel}"
+    ports:
+      - "127.0.0.1:${MCP_HOST_PORT:-8012}:8012"

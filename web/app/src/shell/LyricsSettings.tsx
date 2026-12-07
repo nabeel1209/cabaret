@@ -4,14 +4,15 @@ import { createPortal } from 'react-dom';
 import { getBridge } from '@/extension/bridge';
 import { LYRIC_EXTENSION_ORIGINS as EXTENSION_ORIGINS } from '@/lyrics/http';
 import { useLyricsSettings } from '@/lyrics/settings';
+import { settingsUi } from '@/pages/settingsStyles';
 import { sourceById } from '@/lyrics/sources';
 
 const section = 'mx-1 mt-[18px] mb-1.5 type-subhead-emphasized uppercase text-secondary';
 const note = 'mx-1 mb-2 type-callout text-secondary';
-const group = 'overflow-hidden rounded-[10px] bg-quinary';
+const group = settingsUi.group;
 const row = 'flex items-center gap-2 py-2 pr-2.5 pl-3';
 const toggle = 'flex min-w-0 flex-1 cursor-pointer items-center gap-2.5';
-const checkbox = 'size-4 accent-key';
+const checkbox = settingsUi.switch;
 const moveButton = 'grid size-[26px] place-items-center rounded-[6px] text-secondary enabled:hover:bg-quaternary disabled:opacity-30';
 
 /**
@@ -45,22 +46,21 @@ export function LyricsSettings({ onClose }: { onClose: () => void }) {
   const missing = granted ? EXTENSION_ORIGINS.filter((o) => !granted.includes(o)) : [];
 
   return createPortal(
-    // A modal (report §8): scrim, 14px card radius, fade with a slight zoom, 30px close circle.
     <div className="fixed inset-0 z-(--z-modal) grid animate-fade place-items-center bg-scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
-        className="flex max-h-[min(720px,calc(100vh-48px))] w-[min(520px,calc(100vw-32px))] animate-zoom flex-col rounded-[14px] bg-page shadow-glass"
+        className="flex max-h-[min(680px,calc(100dvh-32px))] w-[min(480px,calc(100vw-32px))] animate-zoom flex-col rounded-(--radius-panel) glass-material"
         role="dialog"
         aria-modal="true"
         aria-label="Lyric settings"
       >
-        <header className="flex items-center justify-between px-5 pt-[18px] pb-2">
+        <header className="flex items-center justify-between px-(--panel-padding) pt-3 pb-2">
           <h2 className="type-title-2-emphasized">Lyrics</h2>
-          <button className="grid size-[30px] place-items-center rounded-full bg-[#333336] text-secondary" aria-label="Close" onClick={onClose}>
+          <button className="grid size-(--compact-control-height) place-items-center rounded-full bg-quinary text-secondary" aria-label="Close" onClick={onClose}>
             <X size={16} />
           </button>
         </header>
 
-        <div className="overflow-y-auto px-5 pb-5">
+        <div className="overflow-y-auto px-(--panel-padding) pb-(--panel-padding)">
           <h3 className={section}>Providers</h3>
           <p className={note}>Asked all at once; the first in this order with word-timed lyrics wins.</p>
           <ol className={group}>
@@ -70,7 +70,7 @@ export function LyricsSettings({ onClose }: { onClose: () => void }) {
               return (
                 <li key={id} className={`${row} [&+&]:border-t-[0.5px] [&+&]:border-t-divider`}>
                   <label className={toggle}>
-                    <input type="checkbox" className={checkbox} checked={on} onChange={(e) => setEnabled(id, e.currentTarget.checked)} />
+                    <input type="checkbox" className={checkbox} role="switch" checked={on} onChange={(e) => setEnabled(id, e.currentTarget.checked)} />
                     <span className="flex min-w-0 flex-col">
                       <span className="type-body-emphasized">{source.label}</span>
                       <span className="truncate type-callout text-secondary">{source.detail}</span>
@@ -90,7 +90,7 @@ export function LyricsSettings({ onClose }: { onClose: () => void }) {
           </ol>
 
           <label className={`${group} ${toggle} py-2 pr-2.5 pl-3`}>
-            <input type="checkbox" className={checkbox} checked={preferSyllables} onChange={(e) => setPreferSyllables(e.currentTarget.checked)} />
+            <input type="checkbox" className={checkbox} role="switch" checked={preferSyllables} onChange={(e) => setPreferSyllables(e.currentTarget.checked)} />
             <span className="flex min-w-0 flex-col">
               <span className="type-body-emphasized">Prefer syllable timing</span>
               <span className="truncate type-callout text-secondary">Keep looking past a line-timed answer for a word-timed one.</span>
@@ -99,14 +99,14 @@ export function LyricsSettings({ onClose }: { onClose: () => void }) {
 
           <h3 className={section}>Extension access</h3>
           {granted === null ? (
-            <p className={note}>KuGou, Musixmatch, Genius and PaxSenix need the BitChord extension.</p>
+            <p className={note}>KuGou, Musixmatch, Genius and PaxSenix need the Cabaret extension.</p>
           ) : missing.length ? (
             <div className="flex items-center gap-3">
               <p className={note}>
                 KuGou, Musixmatch, Genius and PaxSenix don’t let web pages ask them directly. Allow the extension to,
                 once.
               </p>
-              <button className="flex-none rounded-[14px] bg-key px-3.5 py-1.5 type-callout-emphasized text-white" onClick={() => void getBridge()?.call('lyrics.requestPermissions', { origins: missing })}>
+              <button className="primary-action flex-none" onClick={() => void getBridge()?.call('lyrics.requestPermissions', { origins: missing })}>
                 Allow
               </button>
             </div>
@@ -116,7 +116,7 @@ export function LyricsSettings({ onClose }: { onClose: () => void }) {
 
           <h3 className={section}>PaxSenix key</h3>
           <input
-            className="w-full rounded-[10px] border-0 bg-quinary px-3 py-2 type-body text-primary"
+            className="text-field w-full type-body-reduced"
             type="password"
             placeholder="For PaxSenix: Spotify and Musixmatch"
             value={key}

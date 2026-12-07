@@ -1,6 +1,7 @@
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { useMenuTrigger } from '@/components/Menu';
 import { PlayIcon } from '@/components/icons/Transport';
+import { shelfTrackRow } from '@/components/shelf';
 import type { MusicItem } from '@/data/music/types';
 import { Artwork } from './Artwork';
 import { ExplicitBadge } from './ExplicitBadge';
@@ -42,15 +43,16 @@ function Byline({ item }: { item: MusicItem }) {
   );
 }
 
-function PlayPlatter({ item }: { item: MusicItem }) {
+function PlayPlatter({ item, onPlay }: { item: MusicItem; onPlay?: (() => void) | undefined }) {
   return (
     <button
-      className="pointer-events-auto absolute bottom-2.5 left-2.5 grid size-[30px] place-items-center rounded-full bg-thin-material text-white [backdrop-filter:saturate(180%)_blur(60px)] hover:bg-key-bg"
+      className="pointer-events-auto absolute bottom-2.5 left-2.5 grid size-[30px] place-items-center rounded-full bg-thin-material text-white [backdrop-filter:saturate(180%)_blur(60px)] hover:bg-key-bg hover:text-on-accent"
       aria-label={`Play ${item.title}`}
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        playTrack(item);
+        if (onPlay) onPlay();
+        else playTrack(item);
       }}
     >
       <PlayIcon size={16} />
@@ -59,18 +61,31 @@ function PlayPlatter({ item }: { item: MusicItem }) {
 }
 
 /** The artwork with its hover scrim, linking to the item or playing it. */
-function LockupArtwork({ item, width, aspect, menu }: { item: MusicItem; width: number; aspect: number; menu: ReturnType<typeof useMenuTrigger> }) {
-  const href = hrefFor(item);
+function LockupArtwork({ item, width, aspect, sourceAspect, menu, onPlay, href = hrefFor(item) }: {
+  item: MusicItem;
+  width: number;
+  aspect: number;
+  sourceAspect?: number;
+  menu: ReturnType<typeof useMenuTrigger>;
+  onPlay?: () => void;
+  href?: string | null;
+}) {
   return (
     <div className="group/art relative rounded-artwork-md">
-      <Artwork src={item.thumbnail} displayWidth={width} aspect={aspect} radius="var(--radius-artwork-medium)" />
+      <Artwork
+        src={item.thumbnail}
+        displayWidth={width}
+        aspect={aspect}
+        sourceAspect={sourceAspect}
+        radius="var(--radius-artwork-medium)"
+      />
       {href ? (
         <PrefetchLink to={href} className={overlayLink} aria-label={item.title} />
       ) : (
-        <button className={overlayLink} aria-label={`Play ${item.title}`} onClick={() => playTrack(item)} />
+        <button className={overlayLink} aria-label={`Play ${item.title}`} onClick={onPlay ?? (() => playTrack(item))} />
       )}
       {/* Hover scrim and platter (report §2: --lockupHoverBGColor, opacity .1s ease-in). */}
-      <div className="pointer-events-none absolute inset-0 z-2 rounded-[inherit] bg-lockup-hover opacity-0 transition-opacity duration-100 ease-in group-focus-visible/art:opacity-100 group-hover/art:opacity-100">{isPlayable(item) && <PlayPlatter item={item} />}</div>
+      <div className="pointer-events-none absolute inset-0 z-2 rounded-[inherit] bg-lockup-hover opacity-0 transition-opacity duration-100 ease-in group-focus-within/art:opacity-100 group-hover/art:opacity-100">{isPlayable(item) && <PlayPlatter item={item} onPlay={onPlay} />}</div>
       {/* The track menu (report §14) for playable items: top-right, the
           platter's counterpart in the same glass, revealed with the scrim
           and held visible while its menu is open. */}
@@ -78,7 +93,7 @@ function LockupArtwork({ item, width, aspect, menu }: { item: MusicItem; width: 
         <TrackMenu
           track={toTrack(item)}
           menu={menu}
-          className="absolute top-2 right-2 z-3 grid size-7 place-items-center rounded-full bg-thin-material text-white opacity-0 transition-opacity duration-100 ease-in [backdrop-filter:saturate(180%)_blur(60px)] group-hover/art:opacity-100 focus-visible:opacity-100 hover:bg-key-bg data-open:opacity-100"
+          className="absolute top-2 right-2 z-3 grid size-7 place-items-center rounded-full bg-thin-material text-white opacity-0 transition-opacity duration-100 ease-in [backdrop-filter:saturate(180%)_blur(60px)] group-hover/art:opacity-100 focus-visible:opacity-100 hover:bg-key-bg hover:text-on-accent data-open:opacity-100"
         />
       )}
     </div>
@@ -86,12 +101,13 @@ function LockupArtwork({ item, width, aspect, menu }: { item: MusicItem; width: 
 }
 
 /** Square lockup (report §2): artwork, hover scrim with play platter, title and subtitle. */
-export function SquareLockup({ item, width = 220 }: { item: MusicItem; width?: number }) {
-  const href = hrefFor(item);
+export function SquareLockup({ item, width = 220, aspect = 1, onPlay, href = hrefFor(item) }: {
+  item: MusicItem; width?: number; aspect?: number; onPlay?: () => void; href?: string | null;
+}) {
   const menu = useMenuTrigger();
   return (
     <div className={lockup} onContextMenu={isPlayable(item) ? menu.onContextMenu : undefined}>
-      <LockupArtwork item={item} width={width} aspect={1} menu={menu} />
+      <LockupArtwork item={item} width={width} aspect={aspect} sourceAspect={1} menu={menu} onPlay={onPlay} href={href} />
       <div className={caption}>
         <div className={title}>
           {href ? (
@@ -138,18 +154,17 @@ export function CircleLockup({ item, width = 160 }: { item: MusicItem; width?: n
   );
 }
 
-/** A song row inside a shelf (report §2, track lockup): 40px art, title, byline. */
+/** A song row inside a shelf (report §2, track lockup): artwork, title, byline. */
 export function TrackLockup({ item, onPlay }: { item: MusicItem; onPlay?: () => void }) {
   const play = onPlay ?? (() => playTrack(item));
   const menu = useMenuTrigger();
   return (
-    // 52px art column (40 + 12 gap), content, menu; 55px tall.
     <div
-      className="group/track grid h-[55px] grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-x-3 py-[7.5px] pr-3.5 pl-0"
+      className={`group/track ${shelfTrackRow}`}
       onContextMenu={isPlayable(item) ? menu.onContextMenu : undefined}
     >
-      <button className="group/art relative w-10 rounded-artwork-sm" aria-label={`Play ${item.title}`} onClick={play}>
-        <Artwork src={item.thumbnail} displayWidth={40} radius="var(--radius-artwork-small)" />
+      <button className="group/art relative w-(--track-art-size) rounded-artwork-sm" aria-label={`Play ${item.title}`} onClick={play}>
+        <Artwork src={item.thumbnail} displayWidth={36} radius="var(--radius-artwork-small)" />
         <span
           className="absolute inset-0 grid place-items-center rounded-[inherit] bg-lockup-hover text-white opacity-0 transition-opacity duration-100 ease-in group-hover/track:opacity-100 group-focus-visible/art:opacity-100"
           aria-hidden="true"

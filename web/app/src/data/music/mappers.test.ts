@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { YTMusic } from 'youtubei.js';
+import { YTMusic, YTNodes } from 'youtubei.js';
 import { firstBrowseArtwork, mapAlbum, mapArtist, mapCategories, mapHome, mapPlaylist, mapSearch, mapShelves, mapSuggestions } from './mappers';
 import type { BrowsePage } from './types';
 
@@ -77,6 +77,7 @@ describe('playlist', () => {
   it('reads the header and tracks with artists and artwork', () => {
     const page = new YTMusic.Playlist(response('browse-playlist'), actions);
     const playlist = mapPlaylist('VLtest', page);
+    expect(playlist.owned).toBe(false);
     expect(playlist.title).not.toBe('');
     expect(playlist.thumbnail).toMatch(/^https:/);
     expect(playlist.tracks.length).toBeGreaterThan(3);
@@ -84,6 +85,28 @@ describe('playlist', () => {
     expect(track.artists.length).toBeGreaterThan(0);
     expect(track.thumbnail).toMatch(/^https:/);
     expect(track.durationSec).toBeGreaterThan(0);
+  });
+
+  it.each(['Songs for the trip', undefined])('uses the owned playlist header with description %s', (description) => {
+    const header = new YTNodes.MusicEditablePlaylistDetailHeader({
+      header: {
+        musicResponsiveHeaderRenderer: {
+          title: { simpleText: 'Imported playlist' },
+          ...(description && { description: { musicDescriptionShelfRenderer: { description: { simpleText: description } } } }),
+        },
+      },
+      editHeader: {
+        musicPlaylistEditHeaderRenderer: {
+          editTitle: { simpleText: 'Title' },
+          editDescription: { simpleText: 'Description' },
+        },
+      },
+    });
+    expect(mapPlaylist('VLtest', { header, items: [] })).toMatchObject({
+      title: 'Imported playlist', description: description ?? null, owned: true, tracks: [],
+    });
+    expect(mapPlaylist('VLLM', { header, items: [] }).owned).toBe(false);
+    expect(mapPlaylist('VLSE', { header, items: [] }).owned).toBe(false);
   });
 });
 

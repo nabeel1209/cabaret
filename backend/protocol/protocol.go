@@ -15,6 +15,7 @@ const (
 	FrameError   = "error"
 	FrameBye     = "bye"
 	FrameActivity = "activity"
+	FrameSongRequestResult = "songRequestResult"
 )
 
 // Client -> Server frame types
@@ -44,6 +45,9 @@ const (
 	ActionSetMaxMembers = "setMaxMembers"
 	ActionSetAutoplay = "setAutoplay"
 	ActionSetHostOnlyControl = "setHostOnlyControl"
+	ActionRequestSong = "requestSong"
+	ActionApproveSongRequest = "approveSongRequest"
+	ActionDismissSongRequest = "dismissSongRequest"
 )
 
 // ControlActions are the actions a party's HostOnlyControl setting restricts to

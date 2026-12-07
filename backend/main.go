@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -57,11 +59,13 @@ func main() {
 	mux.HandleFunc("GET /{$}", handleRoot)
 	mux.HandleFunc("GET /healthz", handleHealthz)
 	mux.HandleFunc("GET /api/time", handleTime)
+	mux.HandleFunc("GET /api/spotify/playlists/{id}", handlePublicSpotifyPlaylist)
 	mux.HandleFunc("POST /api/parties", handleCreateParty)
 	mux.HandleFunc("POST /api/parties/{code}/join", handleJoinParty)
 	mux.HandleFunc("GET /api/parties/{code}", handleGetParty)
 	mux.HandleFunc("GET /api/parties/{code}/preview", handlePreviewParty)
 	mux.HandleFunc("POST /api/parties/{code}/leave", handleLeaveParty)
+	registerWatchRoutes(mux)
 
 	// Open-app counter
 	mux.HandleFunc("POST /api/presence", handlePresence)
@@ -77,7 +81,7 @@ func main() {
 	handler := corsMiddleware(mux)
 
 	addr := fmt.Sprintf("0.0.0.0:%d", config.Port)
-	log.Printf("BitChord Listen Together (Go) starting on %s...", addr)
+	log.Printf("Cabaret synchronization backend starting on %s...", addr)
 	server := &http.Server{
 		Addr:              addr,
 		Handler:           handler,
@@ -244,17 +248,51 @@ func parseSocketToken(r *http.Request) string {
 
 // REST Handlers
 
+//go:embed home.html
+var homeHTML string
+
+var homeTemplate = template.Must(template.New("home").Parse(homeHTML))
+
 func handleRoot(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
 		http.NotFound(w, r)
 		return
 	}
+	w.Header().Add("Vary", "Accept")
+	if acceptsHTML(r.Header.Get("Accept")) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if err := homeTemplate.Execute(w, struct{ Members, Parties int }{store.MemberCount(), store.Len()}); err != nil {
+			log.Printf("render home: %v", err)
+		}
+		return
+	}
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
-		"service":    "bitchord-listen-together",
-		"members":    store.MemberCount(),
-		"parties":    store.Len(),
-		"serverMs":   clock.NowMs(),
+		"service":  "bitchord-listen-together",
+		"members":  store.MemberCount(),
+		"parties":  store.Len(),
+		"serverMs": clock.NowMs(),
 	})
+}
+
+// Browsers explicitly request HTML; clients without that preference retain the JSON response.
+func acceptsHTML(accept string) bool {
+	for _, item := range strings.Split(accept, ",") {
+		parts := strings.Split(item, ";")
+		if !strings.EqualFold(strings.TrimSpace(parts[0]), "text/html") {
+			continue
+		}
+		for _, param := range parts[1:] {
+			key, value, ok := strings.Cut(strings.TrimSpace(param), "=")
+			if ok && strings.EqualFold(strings.TrimSpace(key), "q") {
+				quality, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+				if err != nil || quality <= 0 {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return false
 }
 
 func handleHealthz(w http.ResponseWriter, r *http.Request) {
@@ -411,7 +449,7 @@ func handleJoinParty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, err := store.Get(code)
+	p, err := roomOfType(code, false)
 	if err != nil {
 		if pe, ok := err.(*party.PartyError); ok {
 			jsonError(w, pe.Status, pe.Code, pe.Message)
@@ -460,7 +498,7 @@ func handleJoinParty(w http.ResponseWriter, r *http.Request) {
 // not release, allocates a short slice, and creates nothing.
 func handlePreviewParty(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("code")
-	p, err := store.Get(code)
+	p, err := roomOfType(code, false)
 	if err != nil {
 		if pe, ok := err.(*party.PartyError); ok {
 			jsonError(w, pe.Status, pe.Code, pe.Message)
@@ -507,6 +545,10 @@ func handlePreviewParty(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleGetParty(w http.ResponseWriter, r *http.Request) {
+	handleGetRoom(w, r, false)
+}
+
+func handleGetRoom(w http.ResponseWriter, r *http.Request, watch bool) {
 	code := r.PathValue("code")
 	token := parseBearerToken(r)
 	if token == "" {
@@ -514,7 +556,7 @@ func handleGetParty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, err := store.Get(code)
+	p, err := roomOfType(code, watch)
 	if err != nil {
 		if pe, ok := err.(*party.PartyError); ok {
 			jsonError(w, pe.Status, pe.Code, pe.Message)
@@ -542,6 +584,10 @@ func handleGetParty(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleLeaveParty(w http.ResponseWriter, r *http.Request) {
+	handleLeaveRoom(w, r, false)
+}
+
+func handleLeaveRoom(w http.ResponseWriter, r *http.Request, watch bool) {
 	code := r.PathValue("code")
 	token := parseBearerToken(r)
 	if token == "" {
@@ -549,7 +595,7 @@ func handleLeaveParty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, err := store.Get(code)
+	p, err := roomOfType(code, watch)
 	if err != nil {
 		if pe, ok := err.(*party.PartyError); ok {
 			jsonError(w, pe.Status, pe.Code, pe.Message)
@@ -820,7 +866,7 @@ func handleInviteLanding(w http.ResponseWriter, r *http.Request) {
 	}
 
 	p := store.Find(code)
-	if p == nil {
+	if p == nil || p.Watch != nil {
 		w.WriteHeader(http.StatusNotFound)
 		_ = inviteTemplate.Execute(w, invitePageData{
 			Code:     code,
@@ -859,6 +905,10 @@ func handleInviteLanding(w http.ResponseWriter, r *http.Request) {
 // WebSocket Handler
 
 func handleWebSocket(w http.ResponseWriter, r *http.Request) {
+	handleRoomSocket(w, r, false)
+}
+
+func handleRoomSocket(w http.ResponseWriter, r *http.Request, watch bool) {
 	code := r.PathValue("code")
 	token := parseSocketToken(r)
 	if token == "" {
@@ -866,7 +916,7 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, err := store.Get(code)
+	p, err := roomOfType(code, watch)
 	if err != nil {
 		http.Error(w, "no such party", http.StatusNotFound)
 		return
@@ -897,17 +947,22 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.MarkConnected(member, true)
-	sc := hubInst.Attach(p.Code, member.MemberId, conn)
+	replacedCloseCode := 0
+	if watch {
+		replacedCloseCode = watchReplacedCloseCode
+	}
+	sc := hubInst.Attach(p.Code, member.MemberId, conn, replacedCloseCode)
 
 	// Publish the snapshot and register the socket in the same room lock used by
 	// controls and heartbeats. No update can overtake this initial snapshot.
 	welcome := map[string]interface{}{
-		"type":               protocol.FrameWelcome,
-		"you":                member.ToWire(),
-		"party":              p.ToWire(),
-		"serverMs":           clock.NowMs(),
-		"supportsQueueStart": true,
-		"maxControlBytes":    config.WebSocketMaxBytes,
+		"type":                 protocol.FrameWelcome,
+		"you":                  member.ToWire(),
+		"party":                p.ToWire(),
+		"serverMs":             clock.NowMs(),
+		"supportsQueueStart":   !watch,
+		"supportsSongRequests": !watch,
+		"maxControlBytes":      config.WebSocketMaxBytes,
 	}
 	defer func() {
 		p.Lock()
@@ -969,9 +1024,15 @@ func handleSocketFrame(p *party.Party, member *party.Member, token string, sc *h
 		_ = sc.WriteJSON(stateFrame(p))
 
 	case protocol.FrameSyncQueue:
+		if p.Watch != nil {
+			return
+		}
 		_ = sc.WriteJSON(queueFrame(p))
 
 	case protocol.FrameReport:
+		if p.Watch != nil {
+			return
+		}
 		// Playhead position report from client for monitoring
 		if posNum, ok := frame["positionMs"].(float64); ok && p.Playback.IsPlaying {
 			drift := int64(posNum) - p.Playback.PositionAt(clock.NowMs())
@@ -989,6 +1050,10 @@ func handleSocketFrame(p *party.Party, member *party.Member, token string, sc *h
 			})
 			return
 		}
+		if p.Watch != nil {
+			handleWatchControl(p, member, sc, frame)
+			return
+		}
 
 		queueBefore := p.Playback.QueueSeq
 		playbackBefore := p.Playback.Seq
@@ -1001,16 +1066,21 @@ func handleSocketFrame(p *party.Party, member *party.Member, token string, sc *h
 				time.AfterFunc(pendingSkipTimeout, func() { releasePendingSkip(p, seq) })
 			}
 			// If queue changed, broadcast queue first
-			if p.Playback.QueueSeq != queueBefore {
+			queueChanged := p.Playback.QueueSeq != queueBefore
+			if queueChanged {
 				hubInst.Broadcast(p.Code, queueFrame(p), "")
 			}
-			hubInst.Broadcast(p.Code, stateFrame(p), "")
-			if action == protocol.ActionKick ||
+			requestAction := action == protocol.ActionRequestSong ||
+				action == protocol.ActionApproveSongRequest || action == protocol.ActionDismissSongRequest
+			if !requestAction || queueChanged {
+				hubInst.Broadcast(p.Code, stateFrame(p), "")
+			}
+			if requestAction || action == protocol.ActionKick ||
 				action == protocol.ActionSetMaxMembers ||
 				action == protocol.ActionSetHostOnlyControl {
 				hubInst.Broadcast(p.Code, membersFrame(p), "")
 			}
-			if action != protocol.ActionReadyForSkip {
+			if !requestAction && action != protocol.ActionReadyForSkip {
 				hubInst.Broadcast(p.Code, activityFrame(member, action, frame), "")
 			}
 		} else if errCode != "" {
@@ -1112,6 +1182,11 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 		for _, item := range itemsRaw {
 			if m, ok := item.(map[string]interface{}); ok {
 				if tr := party.TrackFromWire(m); tr != nil {
+					// A replacement can reference an existing row. Attribution
+					// always comes from the server's queue or the authenticated member.
+					if id, ok := m["queueEntryId"].(float64); ok && id > 0 && id == float64(int(id)) {
+						tr.QueueEntryId = int(id)
+					}
 					tracks = append(tracks, tr)
 					continue
 				}
@@ -1133,10 +1208,10 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 				position = *posPtr
 			}
 			playing, specified := frame["isPlaying"].(bool)
-			p.Playback.StartQueue(&member.MemberId, tracks, qIdx, position, !specified || playing, &member.DisplayName)
+			p.Playback.StartQueue(member, tracks, qIdx, position, !specified || playing)
 			return true, "", ""
 		}
-		p.Playback.SetQueue(&member.MemberId, tracks, qIdx)
+		p.Playback.SetQueue(member, tracks, qIdx)
 		return true, "", ""
 
 	case protocol.ActionQueueAdd:
@@ -1155,13 +1230,37 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 			}
 		}
 		playNext, _ := frame["playNext"].(bool)
-		ok, reason := p.Playback.AddUpcoming(&member.MemberId, tracksToAdd, playNext)
+		ok, reason := p.Playback.AddUpcoming(member, tracksToAdd, playNext)
 		if !ok {
 			if reason == "queue_full" {
 				return false, "queue_full", fmt.Sprintf("Queue is full (maximum %d upcoming songs).", config.MaxUpcomingQueue)
 			}
 			return false, reason, "Could not add track to queue."
 		}
+		return true, "", ""
+
+	case protocol.ActionRequestSong:
+		track, _ := frame["track"].(map[string]interface{})
+		if err := p.RequestSong(member, party.TrackFromWire(track)); err != nil {
+			return false, err.Code, err.Message
+		}
+		return true, "", ""
+
+	case protocol.ActionApproveSongRequest, protocol.ActionDismissSongRequest:
+		id, ok := frame["requestId"].(float64)
+		if !ok || id <= 0 || id != float64(int(id)) {
+			return false, "invalid_request", "Choose a song request to review."
+		}
+		approved := action == protocol.ActionApproveSongRequest
+		request, err := p.ResolveSongRequest(member, int(id), approved)
+		if err != nil {
+			return false, err.Code, err.Message
+		}
+		hubInst.Send(p.Code, request.RequestedBy.MemberId, map[string]interface{}{
+			"type":     protocol.FrameSongRequestResult,
+			"title":    request.Track.Title,
+			"approved": approved,
+		})
 		return true, "", ""
 
 	case protocol.ActionQueueRemove:
@@ -1281,10 +1380,14 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 // Frame builders
 
 func stateFrame(p *party.Party) map[string]interface{} {
+	now := clock.NowMs()
+	if p.Watch != nil {
+		return map[string]interface{}{"type": protocol.FrameState, "playback": *p.Watch, "serverMs": now}
+	}
 	return map[string]interface{}{
 		"type":     protocol.FrameState,
-		"playback": p.Playback.ToWire(clock.NowMs()),
-		"serverMs": clock.NowMs(),
+		"playback": p.Playback.ToWire(now),
+		"serverMs": now,
 	}
 }
 
@@ -1340,6 +1443,7 @@ func membersFrame(p *party.Party) map[string]interface{} {
 		"members":         membersList,
 		"maxMembers":      p.MaxMembers,
 		"hostOnlyControl": p.HostOnlyControl,
+		"songRequests":    p.SongRequests(),
 		"serverMs":        clock.NowMs(),
 	}
 }

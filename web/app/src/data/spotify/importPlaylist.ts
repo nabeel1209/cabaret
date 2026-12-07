@@ -1,7 +1,8 @@
-import type { SpotifyTrack } from '@bitchord/shared/bridge';
+import type { PublicSpotifyPlaylist, SpotifyTrack } from '@bitchord/shared/bridge';
+import { config } from '@/config';
 import type { Track } from '@/data/music/types';
 import { getBridge } from '@/extension/bridge';
-import { fetchSpotifyTracks, matchToYouTube, SPOTIFY_MATCH_PARALLELISM } from './api';
+import { fetchSpotifyPlaylistInfo, fetchSpotifyTracks, matchToYouTube, SPOTIFY_MATCH_PARALLELISM } from './api';
 
 const PLAYLIST_ID = /^[A-Za-z0-9]{22}$/;
 const SAVED_KEY = 'bitchord:spotify-imports';
@@ -24,6 +25,7 @@ export function parseSpotifyPlaylistLink(input: string): string | null {
 export interface ImportedPlaylist {
   id: string;
   title: string;
+  description?: string;
   tracks: Track[];
 }
 
@@ -32,17 +34,64 @@ export interface ImportPreview extends ImportedPlaylist {
   mayBeTruncated: boolean;
 }
 
+interface SpotifyImportAccess {
+  publicImport: boolean;
+  spotifySignedIn: boolean;
+}
+
+export const hasSpotifyImportServer = () => !!config.partyServerUrl.trim();
+
+async function readPlaylistFromServer(id: string, signal: AbortSignal): Promise<PublicSpotifyPlaylist> {
+  const server = config.partyServerUrl.trim().replace(/\/+$/, '');
+  const response = await fetch(`${server}/api/spotify/playlists/${id}`, {
+    credentials: 'omit',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+  }).catch(() => {
+    signal.throwIfAborted();
+    throw new Error('Could not reach the playlist import server. Try again later.');
+  });
+  const result = await response.json().catch(() => null);
+  signal.throwIfAborted();
+  if (!response.ok || typeof result?.name !== 'string' || !Array.isArray(result.tracks) || typeof result.mayBeTruncated !== 'boolean') {
+    throw new Error(typeof result?.message === 'string' ? result.message : 'Public playlist import is unavailable on this server.');
+  }
+  return result as PublicSpotifyPlaylist;
+}
+
+async function readSpotifyPlaylist(
+  id: string,
+  { publicImport, spotifySignedIn }: SpotifyImportAccess,
+  signal: AbortSignal,
+): Promise<PublicSpotifyPlaylist> {
+  const bridge = getBridge();
+  if (!bridge) throw new Error('Install the Cabaret extension to import playlists.');
+  if (publicImport) {
+    return bridge.call('spotify.publicPlaylist', { playlistId: id }, { timeoutMs: 20000, signal });
+  }
+  if (spotifySignedIn) {
+    try {
+      const info = await fetchSpotifyPlaylistInfo(id);
+      signal.throwIfAborted();
+      const tracks = await fetchSpotifyTracks(id, () => signal.throwIfAborted());
+      if (tracks.length || !hasSpotifyImportServer()) return { name: info.name, tracks, mayBeTruncated: false };
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!hasSpotifyImportServer()) throw error;
+    }
+  }
+  if (!hasSpotifyImportServer()) throw new Error('Connect Spotify to import playlists with this extension.');
+  return readPlaylistFromServer(id, signal);
+}
+
 export async function previewSpotifyImport(
   id: string,
-  spotifySignedIn: boolean,
+  access: SpotifyImportAccess,
   signal: AbortSignal,
   onProgress: (done: number, total: number) => void,
 ): Promise<ImportPreview> {
-  const bridge = getBridge();
-  if (!bridge) throw new Error('Install the BitChord extension to import playlists.');
-  const playlist = await bridge.call('spotify.publicPlaylist', { playlistId: id }, { timeoutMs: 20000 });
+  const playlist = await readSpotifyPlaylist(id, access, signal);
   let { tracks, mayBeTruncated } = playlist;
-  if (mayBeTruncated && spotifySignedIn && !signal.aborted) {
+  if (mayBeTruncated && access.publicImport && access.spotifySignedIn && !signal.aborted) {
     try {
       const full = await fetchSpotifyTracks(id, () => signal.throwIfAborted());
       if (full.length >= tracks.length) {
@@ -95,8 +144,22 @@ export function readSpotifyImports(): ImportedPlaylist[] {
   }
 }
 
-export function saveSpotifyImport({ id, title, tracks }: ImportedPlaylist): ImportedPlaylist[] {
-  const playlists = [{ id, title, tracks }, ...readSpotifyImports().filter((item) => item.id !== id)];
+export function saveSpotifyImport({ id, title, description, tracks }: ImportedPlaylist): ImportedPlaylist[] {
+  const playlist = { id, title, description, tracks };
+  return writeSpotifyImports([playlist, ...readSpotifyImports().filter((item) => item.id !== id)]);
+}
+
+export function updateSpotifyImport(id: string, edit: Pick<Partial<ImportedPlaylist>, 'title' | 'description'>): ImportedPlaylist[] {
+  const playlists = readSpotifyImports();
+  if (!playlists.some((item) => item.id === id)) throw new Error('This playlist is no longer saved in this browser.');
+  return writeSpotifyImports(playlists.map((item) => item.id === id ? { ...item, ...edit } : item));
+}
+
+export function deleteSpotifyImport(id: string): ImportedPlaylist[] {
+  return writeSpotifyImports(readSpotifyImports().filter((item) => item.id !== id));
+}
+
+function writeSpotifyImports(playlists: ImportedPlaylist[]): ImportedPlaylist[] {
   localStorage.setItem(SAVED_KEY, JSON.stringify(playlists));
   return playlists;
 }

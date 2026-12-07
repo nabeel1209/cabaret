@@ -1,4 +1,4 @@
-# BitChord — Listen Together
+# Cabaret — Listen Together
 
 The party server behind **Listen together**: create a six-character code, share
 it, and up to five signed-in devices listen to the same thing at the same time.
@@ -11,6 +11,27 @@ service.
 go run .
 go test -v ./...
 ```
+
+## Watch Together
+
+Cabaret Web can create temporary Watch Together rooms for a single YouTube
+video. Each device plays its own YouTube embed. The server shares room membership
+and the playback timeline through the same clock, connection grace period,
+heartbeat, and room limits as Listen Together.
+
+- `POST /api/watch-parties` creates a room. `POST /api/watch-parties/{code}/join`
+  joins it. Both accept `{ "displayName": "Rani" }` and return `{ code, token, you, party }`.
+- `GET /api/watch-parties/{code}` reads the snapshot.
+  `POST /api/watch-parties/{code}/leave` leaves. Both require a bearer token.
+- `GET /ws/watch-parties/{code}` uses the same WebSocket authentication,
+  `welcome`, `members`, `ping`/`pong`, `sync`, and `state` frames as Listen Together.
+  Watch playback fields are `videoId`, `status` (`paused`, `playing`, or `ended`),
+  `positionMs`, `anchorMs`, and `seq`.
+- The host sends `control` with `action` and `ifPlaybackSeq`. `setVideo` adds a
+  YouTube `videoId` and cues it paused. `seek` and `finish` include `positionMs`.
+  `play` resumes or replays from zero after a finish, and `pause` holds the current
+  position. The oldest connected guest takes over when the host leaves, with
+  the oldest remaining guest as a fallback.
 
 ---
 
@@ -113,6 +134,7 @@ matching Kotlin's naming keeps `@SerialName` off every field.
 
 | | |
 |---|---|
+| `GET /` | Browser home page with a session snapshot; returns the existing service JSON when HTML is not requested. |
 | `GET /healthz` | Render's health check. |
 | `GET /api/time` | `{"serverMs":…}` — a clock sample before the socket exists. |
 | `POST /api/parties` | Create a party and join it as host. Body: `userId`, `deviceId`, `displayName`, `avatarUrl?`. → `201` with `code`, `token`, `you`, `party`. Creation is capped per IP and by the service-wide party limit. |
@@ -151,12 +173,23 @@ Client → server:
 {"type": "control", "action": "next"}
 {"type": "control", "action": "previous"}
 {"type": "control", "action": "setHostOnlyControl", "enabled": true}   // host only
+{"type": "control", "action": "requestSong", "track": {…}}
+{"type": "control", "action": "approveSongRequest", "requestId": 1}
+{"type": "control", "action": "dismissSongRequest", "requestId": 1}
 ```
 
 When `welcome.supportsQueueStart` is true, `setQueue` with `startPlayback` replaces
 the queue and selects the supplied index in one control. It accepts optional
 `positionMs` and `isPlaying` fields for a session created during playback.
 The welcome frame also reports the server's `maxControlBytes`.
+
+`welcome.supportsSongRequests` advertises song requests. In a host-only room, guests
+can use `requestSong` to submit a track. `songRequests` in the room snapshot and
+`members` frames lists pending `{id, track, requestedBy}` entries. The host can
+approve or dismiss each entry. Approval adds the song to Up Next with the guest’s
+attribution and preserves the current playback state. If the queue is full, the
+request stays pending. The server sends a `songRequestResult` frame with `title`
+and `approved` to the requester’s connected device.
 
 Queue edits can include `ifQueueSeq`. The server rejects the edit if the
 queue has changed since the client displayed it. With this field,
@@ -174,11 +207,10 @@ selected track at position zero while it loads. The playback state reports
 pending start. If readiness never arrives, the server starts after 12 seconds.
 
 `setMaxMembers`, `kick` and `setHostOnlyControl` are host-only and answer
-`403 host_only` to anybody else. While `hostOnlyControl` is on, so is every
-action above them in that list — `play`, `pause`, `seek`, `setTrack`,
+`403 host_only` to anybody else. While `hostOnlyControl` is on, the server also restricts
+`play`, `pause`, `seek`, `setTrack`,
 `setQueue`, `queueAdd`, `queueRemove`, `queueClear`, `queueMove`, `next`,
-`previous`, `readyForSkip` and `setAutoplay` — which is what makes the restriction real rather
-than a matter of the app hiding its own buttons.
+`previous`, `readyForSkip` and `setAutoplay` to the host.
 
 The flag travels on the `members` frame, alongside `maxMembers`, and in the
 snapshot; it is deliberately not on the state frame, which rides the heartbeat.
@@ -194,6 +226,12 @@ A `track` is `{videoId, title, artist, thumbnailUrl, durationMs, fromAutoplay}` 
 identify and to *show* a song, and nothing more. Stream URLs, sources, quality
 and download state stay each device's own business, so two people in a party can
 be on different sources at different bitrates and still be in the same place.
+
+Queue items also carry a server-assigned `queueEntryId` and, for manual additions,
+`addedBy: {memberId, displayName, avatarUrl?}`. Each copy of a repeated song has
+its own ID. Clients can echo `queueEntryId` in `setQueue` to retain an existing
+entry and its attribution. The server assigns attribution from the authenticated
+member and keeps it with the entry after the member leaves.
 
 Playback state also carries `startedBy` and `startedByName`, identifying the
 member who selected the current track. They change only with the track;
@@ -363,18 +401,10 @@ service by hand — which is one screen:
 - **Health check path** `/healthz`
 - **Instances** 1
 
-Then point the app at `https://<service>.onrender.com`, by adding this to
-`local.properties` at the repository root:
-
-```properties
-LISTEN_TOGETHER_SERVER=https://<service>.onrender.com
-```
-
-That becomes `BuildConfig.LISTEN_TOGETHER_SERVER` and seeds the address box on
-the Listen Together screen. It is only a default — anything typed into that box
-wins and persists, so running your own copy of this server never means editing
-the build. `local.properties` is gitignored. A fresh checkout uses the shared mobile/desktop
-production default defined in the root build file; a custom address remains optional.
+Set `VITE_PARTY_SERVER_URL=https://<service>.onrender.com` when building
+[Cabaret Web](../web/README.md) and set the server's `JAM_ALLOWED_ORIGINS` to
+the web app's origin. Cabaret uses this endpoint for Listen Together and
+Watch Together. Listen Together also accepts a custom server in Settings.
 
 Two things about Render specifically:
 

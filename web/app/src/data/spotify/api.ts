@@ -1,5 +1,5 @@
 import type { SpotifyPlaylist, SpotifyTrack } from '@bitchord/shared/bridge';
-import { best, type MatchCandidate } from '@/data/match/trackMatcher';
+import { best, candidateOf } from '@/data/match/trackMatcher';
 import { searchSongs } from '@/data/music/api';
 import type { Track } from '@/data/music/types';
 import { getBridge } from '@/extension/bridge';
@@ -16,7 +16,7 @@ export const SPOTIFY_MATCH_PARALLELISM = 6;
 
 function bridge() {
   const b = getBridge();
-  if (!b) throw new Error('The BitChord extension is not installed');
+  if (!b) throw new Error('The Cabaret extension is not installed');
   return b;
 }
 
@@ -62,16 +62,6 @@ export function pendingTrack(track: SpotifyTrack, unavailable: 'matching' | 'mis
     index: null,
     plays: null,
     unavailable,
-  };
-}
-
-export function candidateOf(track: Track): MatchCandidate {
-  return {
-    title: track.title,
-    artist: track.artists.map((a) => a.name).join(', '),
-    durationSec: track.durationSec,
-    album: track.album?.name ?? null,
-    explicit: track.explicit,
   };
 }
 

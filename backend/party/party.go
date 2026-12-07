@@ -30,12 +30,21 @@ func NewPartyError(status int, code, message string) *PartyError {
 
 // Track represents a song with metadata needed for display and synchronization.
 type Track struct {
-	VideoId      string  `json:"videoId"`
-	Title        string  `json:"title"`
-	Artist       string  `json:"artist"`
-	ThumbnailUrl *string `json:"thumbnailUrl,omitempty"`
-	DurationMs   *int64  `json:"durationMs,omitempty"`
-	FromAutoplay bool    `json:"fromAutoplay"`
+	VideoId      string            `json:"videoId"`
+	Title        string            `json:"title"`
+	Artist       string            `json:"artist"`
+	ThumbnailUrl *string           `json:"thumbnailUrl,omitempty"`
+	DurationMs   *int64            `json:"durationMs,omitempty"`
+	FromAutoplay bool              `json:"fromAutoplay"`
+	QueueEntryId int               `json:"queueEntryId,omitempty"`
+	AddedBy      *QueueContributor `json:"addedBy,omitempty"`
+}
+
+// QueueContributor is the member's profile at the time the track was added.
+type QueueContributor struct {
+	MemberId    string  `json:"memberId"`
+	DisplayName string  `json:"displayName"`
+	AvatarUrl   *string `json:"avatarUrl,omitempty"`
 }
 
 func TrackFromWire(raw map[string]interface{}) *Track {
@@ -103,6 +112,8 @@ type PlaybackState struct {
 	AutoplayEnabled bool   `json:"autoplayEnabled"`
 	PendingStartBy *string `json:"pendingStartBy,omitempty"`
 	ended           bool
+
+	lastQueueEntryId int
 }
 
 func NewPlaybackState() *PlaybackState {
@@ -234,7 +245,7 @@ func (p *PlaybackState) SetTrack(
 	p.touch(memberId)
 }
 
-func (p *PlaybackState) SetQueue(memberId *string, queue []*Track, queueIndex int) {
+func (p *PlaybackState) SetQueue(member *Member, queue []*Track, queueIndex int) {
 	// The sender's own index wins when it names the playing track. Searching
 	// from the top instead found the copy of that track already in history
 	// whenever it had played before, and every device then showed what came
@@ -244,42 +255,96 @@ func (p *PlaybackState) SetQueue(memberId *string, queue []*Track, queueIndex in
 			queueIndex = nearestIndexOf(queue, p.Track.VideoId, queueIndex)
 		}
 	}
-	p.replaceQueue(memberId, queue, queueIndex)
+	p.replaceQueue(member, queue, queueIndex, true)
 }
 
 // StartQueue replaces the running order and selects its starting track in the
 // same control. The previous track has no bearing on the new queue's index.
-func (p *PlaybackState) StartQueue(memberId *string, queue []*Track, queueIndex int, positionMs int64, playing bool, memberName *string) {
-	p.replaceQueue(memberId, queue, queueIndex)
-	p.SetTrack(memberId, queue[queueIndex], positionMs, playing, &queueIndex, memberName)
+func (p *PlaybackState) StartQueue(member *Member, queue []*Track, queueIndex int, positionMs int64, playing bool) {
+	p.replaceQueue(member, queue, queueIndex, false)
+	p.SetTrack(&member.MemberId, p.Queue[queueIndex], positionMs, playing, &queueIndex, &member.DisplayName)
 }
 
-func (p *PlaybackState) replaceQueue(memberId *string, queue []*Track, queueIndex int) {
+func (p *PlaybackState) replaceQueue(member *Member, queue []*Track, queueIndex int, matchLegacyEntries bool) {
 	if queueIndex >= 0 && queueIndex < len(queue) {
-		pastAndCurrent := queue[:queueIndex+1]
-		endUpcoming := queueIndex + 1 + config.MaxUpcomingQueue
-		if endUpcoming > len(queue) {
-			endUpcoming = len(queue)
-		}
-		upcoming := queue[queueIndex+1 : endUpcoming]
-		newQ := make([]*Track, 0, len(pastAndCurrent)+len(upcoming))
-		newQ = append(newQ, pastAndCurrent...)
-		newQ = append(newQ, upcoming...)
-		p.Queue = newQ
-		p.QueueIndex = queueIndex
+		queue = queue[:min(len(queue), queueIndex+1+config.MaxUpcomingQueue)]
 	} else {
-		maxLen := config.MaxQueueLength
-		if len(queue) < maxLen {
-			maxLen = len(queue)
-		}
-		p.Queue = queue[:maxLen]
-		if queueIndex >= 0 && queueIndex < len(p.Queue) {
-			p.QueueIndex = queueIndex
-		} else {
-			p.QueueIndex = -1
+		queue = queue[:min(len(queue), config.MaxQueueLength)]
+		queueIndex = -1
+	}
+
+	type trackKey struct {
+		videoId  string
+		autoplay bool
+	}
+	keyOf := func(t *Track) trackKey { return trackKey{t.VideoId, t.FromAutoplay} }
+	byID := make(map[int]*Track, len(p.Queue))
+	for _, track := range p.Queue {
+		byID[track.QueueEntryId] = track
+	}
+	next := make([]*Track, len(queue))
+	for i, track := range queue {
+		id := track.QueueEntryId
+		if old := byID[id]; old != nil && keyOf(old) == keyOf(track) {
+			next[i] = track.withQueueEntry(id, old.AddedBy)
+			delete(byID, id)
 		}
 	}
+
+	// Older clients send full queue edits without entry IDs. Match each
+	// remaining occurrence once, after reserving the explicitly retained rows.
+	byTrack := make(map[trackKey][]*Track)
+	if matchLegacyEntries {
+		for _, track := range p.Queue {
+			if byID[track.QueueEntryId] != nil {
+				key := keyOf(track)
+				byTrack[key] = append(byTrack[key], track)
+			}
+		}
+	}
+	memberId, addedBy := queueContributor(member)
+	for i, track := range queue {
+		if next[i] != nil {
+			continue
+		}
+		key := keyOf(track)
+		if matches := byTrack[key]; track.QueueEntryId == 0 && len(matches) > 0 {
+			old := matches[0]
+			next[i] = track.withQueueEntry(old.QueueEntryId, old.AddedBy)
+			byTrack[key] = matches[1:]
+		} else {
+			next[i] = p.newQueueEntry(track, addedBy)
+		}
+	}
+	p.Queue = next
+	p.QueueIndex = queueIndex
 	p.touchQueue(memberId)
+}
+
+func queueContributor(member *Member) (*string, *QueueContributor) {
+	if member == nil {
+		return nil, nil
+	}
+	return &member.MemberId, &QueueContributor{
+		MemberId:    member.MemberId,
+		DisplayName: member.DisplayName,
+		AvatarUrl:   member.AvatarUrl,
+	}
+}
+
+func (t *Track) withQueueEntry(id int, addedBy *QueueContributor) *Track {
+	entry := *t
+	entry.QueueEntryId = id
+	entry.AddedBy = addedBy
+	return &entry
+}
+
+func (p *PlaybackState) newQueueEntry(track *Track, addedBy *QueueContributor) *Track {
+	p.lastQueueEntryId++
+	if track.FromAutoplay {
+		addedBy = nil
+	}
+	return track.withQueueEntry(p.lastQueueEntryId, addedBy)
 }
 
 // nearestIndexOf finds videoId in queue closest to around: the slot right after
@@ -342,7 +407,12 @@ func withoutQueuedAutoplay(queue []*Track, queueIndex int, tracks []*Track) []*T
 	return out
 }
 
-func (p *PlaybackState) AddUpcoming(memberId *string, tracks []*Track, playNext bool) (bool, string) {
+func (p *PlaybackState) AddUpcoming(member *Member, tracks []*Track, playNext bool) (bool, string) {
+	memberId, addedBy := queueContributor(member)
+	return p.addUpcoming(memberId, addedBy, tracks, playNext)
+}
+
+func (p *PlaybackState) addUpcoming(memberId *string, addedBy *QueueContributor, tracks []*Track, playNext bool) (bool, string) {
 	currentUpcoming := 0
 	if p.QueueIndex >= 0 {
 		currentUpcoming = len(p.Queue) - 1 - p.QueueIndex
@@ -371,11 +441,18 @@ func (p *PlaybackState) AddUpcoming(memberId *string, tracks []*Track, playNext 
 	if len(toAdd) == 0 {
 		return false, "no_tracks"
 	}
+	for i, track := range toAdd {
+		toAdd[i] = p.newQueueEntry(track, addedBy)
+	}
 
 	// A standalone setTrack from an older client can leave the playing track
 	// outside the queue. Retain it as history when adding the first upcoming track.
 	if p.QueueIndex < 0 && p.Track != nil {
-		p.Queue = append([]*Track{p.Track}, p.Queue...)
+		current := p.Track
+		if current.QueueEntryId == 0 {
+			current = p.newQueueEntry(current, nil)
+		}
+		p.Queue = append([]*Track{current}, p.Queue...)
 		p.QueueIndex = 0
 	}
 
@@ -502,7 +579,10 @@ func (p *PlaybackState) Step(memberId *string, delta int, memberName *string, wa
 func (p *PlaybackState) ToWire(serverMs int64) map[string]interface{} {
 	var trackWire interface{}
 	if p.Track != nil {
-		trackWire = p.Track
+		track := *p.Track
+		track.QueueEntryId = 0
+		track.AddedBy = nil
+		trackWire = &track
 	}
 
 	return map[string]interface{}{
@@ -580,17 +660,20 @@ type Party struct {
 	Code       string
 	Members    map[string]*Member
 	Playback   *PlaybackState
+	Watch      *WatchPlayback
 	MaxMembers int
 	// HostOnlyControl restricts every playback and queue action to the host.
 	//
 	// Deliberately on Party rather than on PlaybackState: it changes rarely and
 	// PlaybackState.ToWire rides the heartbeat to every device every few
-	// seconds. It travels with MaxMembers on the members frame instead, which
-	// is only sent when something about the membership actually changes.
-	HostOnlyControl bool
-	CreatedAtMs     int64
-	TouchedAtMs     int64
-	EmptySinceMs    *int64
+	// seconds. It travels with MaxMembers on the members frame when membership,
+	// room settings, or pending song requests change.
+	HostOnlyControl   bool
+	songRequests      []SongRequest
+	lastSongRequestId int
+	CreatedAtMs       int64
+	TouchedAtMs       int64
+	EmptySinceMs      *int64
 }
 
 func NewParty(code string) *Party {
@@ -725,7 +808,12 @@ func (p *Party) Remove(memberId string) *Member {
 		return nil
 	}
 	delete(p.Members, memberId)
-	if m.IsHost && len(p.Members) > 0 {
+	p.removeSongRequests(memberId)
+	if m.IsHost && p.Watch != nil {
+		if next := p.nextWatchHost(); next != nil {
+			next.IsHost = true
+		}
+	} else if m.IsHost && len(p.Members) > 0 {
 		for _, next := range p.Members {
 			next.IsHost = true
 			break
@@ -831,6 +919,12 @@ func (p *Party) ToWire() map[string]interface{} {
 	for _, m := range membersList {
 		membersWire = append(membersWire, m.ToWire())
 	}
+	if p.Watch != nil {
+		return map[string]interface{}{
+			"code": p.Code, "createdAtMs": p.CreatedAtMs, "maxMembers": p.MaxMembers,
+			"members": membersWire, "playback": *p.Watch, "serverMs": now,
+		}
+	}
 
 	return map[string]interface{}{
 		"code":            p.Code,
@@ -840,6 +934,7 @@ func (p *Party) ToWire() map[string]interface{} {
 		"members":         membersWire,
 		"playback":        p.Playback.ToWire(now),
 		"queue":           p.Playback.QueueToWire(),
+		"songRequests":    p.SongRequests(),
 		"serverMs":        now,
 	}
 }
@@ -891,6 +986,14 @@ func (s *PartyStore) CreateWithLimit(maxParties int) (*Party, error) {
 }
 
 func (s *PartyStore) CreateWithLimits(maxParties, maxMembers int) (*Party, error) {
+	return s.create(maxParties, maxMembers, "")
+}
+
+func (s *PartyStore) CreateWatch(maxParties int, displayName string) (*Party, error) {
+	return s.create(maxParties, config.MaxMembers, displayName)
+}
+
+func (s *PartyStore) create(maxParties, maxMembers int, watchHost string) (*Party, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if maxParties > 0 && len(s.parties) >= maxParties {
@@ -901,6 +1004,13 @@ func (s *PartyStore) CreateWithLimits(maxParties, maxMembers int) (*Party, error
 		code := codes.NewCode()
 		if _, exists := s.parties[code]; !exists {
 		p := NewPartyWithMaxMembers(code, maxMembers)
+			if watchHost != "" {
+				p.Watch = &WatchPlayback{Status: WatchPaused, AnchorMs: p.CreatedAtMs}
+				p.HostOnlyControl = true
+				if _, err := p.JoinWatch(watchHost); err != nil {
+					return nil, err
+				}
+			}
 			s.parties[code] = p
 			return p, nil
 		}

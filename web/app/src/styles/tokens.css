@@ -14,9 +14,9 @@
   --font-family: 'DM Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 
   /* font: <weight> <size>/<line-height> (report §10) */
-  --header-emphasized: 700 34px / 40px var(--font-family);
-  --large-title: 400 26px / 32px var(--font-family);
-  --large-title-emphasized: 700 26px / 32px var(--font-family);
+  --header-emphasized: 650 32px / 38px var(--font-family);
+  --large-title: 400 22px / 28px var(--font-family);
+  --large-title-emphasized: 700 22px / 28px var(--font-family);
   --title-1-emphasized: 700 22px / 26px var(--font-family);
   --title-2: 400 17px / 22px var(--font-family);
   --title-2-emphasized: 700 17px / 22px var(--font-family);
@@ -35,19 +35,31 @@
   --footnote: 400 11px / 14px var(--font-family);
 
   /* ---- Layout ------------------------------------------------------------ */
-  --web-navigation-width: 260px;
-  --body-gutter: 25px;
-  --player-pill-height: 56px;
-  --player-bottom-offset: 20px;
-  --side-panel-width: 300px;
-  --mobile-top-bar-height: 52px;
-  --mini-player-height: 52px;
+  --web-navigation-width: 232px;
+  --shell-inset: 16px;
+  --body-gutter: 20px;
+  --section-gap: 24px;
+  --panel-padding: 16px;
+  --control-height: 36px;
+  --music-search-height: 48px;
+  --compact-control-height: 30px;
+  --settings-row-height: 44px;
+  --nav-row-height: 36px;
+  --track-row-height: 48px;
+  --track-art-size: 36px;
+  --player-pill-height: 52px;
+  --player-bottom-offset: 22px;
+  --player-clearance: calc(var(--player-bottom-offset) + var(--player-pill-height) + 12px);
+  --side-panel-content-width: 336px;
+  --side-panel-width: calc(var(--side-panel-content-width) + var(--shell-inset));
+  --mobile-top-bar-height: 70px;
 
   /* ---- Radii ------------------------------------------------------------- */
-  --radius-artwork-small: 5px; /* 40px track rows, horizontal lockups */
-  --radius-artwork-medium: 7px; /* square lockups */
-  --radius-artwork-large: 10px; /* album header, editorial cards */
-  --radius-nav-item: 8px;
+  --radius-artwork-small: 7px; /* 40px track rows, horizontal lockups */
+  --radius-artwork-medium: 16px; /* square lockups */
+  --radius-artwork-large: 20px; /* album header, editorial cards */
+  --radius-panel: 20px;
+  --radius-nav-item: 11px;
   --radius-track-row: 6px;
   --radius-pill: 1000px;
 
@@ -68,12 +80,12 @@
   /* ---- Colour: light ----------------------------------------------------- */
   color-scheme: light;
 
-  --pageBG: #ffffff;
-  --pageBG-rgb: 255, 255, 255;
+  --pageBG: #f3f4f5;
+  --pageBG-rgb: 243, 244, 245;
 
-  --systemPrimary: #000000e0;
-  --systemSecondary: #0000008f;
-  --systemTertiary: #0000007a;
+  --systemPrimary: #171d26;
+  --systemSecondary: #4c5868;
+  --systemTertiary: #536174;
   --systemQuaternary: #0000001a;
   --systemQuinary: #0000000d;
 
@@ -81,16 +93,26 @@
   --systemSecondary-onDark: #ffffffa3;
   --systemTertiary-onDark: #ffffff66;
 
-  --lyrics-text: #1f1f1f;
-  --lyrics-muted: #4d4d4d;
-  --lyrics-inactive: #696969;
+  --lyrics-text: var(--systemPrimary);
+  --lyrics-muted: var(--systemSecondary);
+  --lyrics-inactive: #536174;
 
-  --keyColor: #d60017;
-  --keyColor-rgb: 214, 0, 23;
-  --keyColor-rollover: #a20000;
-  --keyColor-pressed: #bb0000;
-  --keyColorBG: #d60017;
-  --selectionColor: #d60017;
+  --keyColor: #2449b5;
+  --keyColor-rgb: 36, 73, 181;
+  --keyColor-rollover: #1c3c9a;
+  --keyColor-pressed: #1b347f;
+  --keyColorBG: #2449b5;
+  --selectionColor: #2449b5;
+  --on-accent: #fff;
+  --control-fill: #e8ecf5;
+  --control-active: #e1e9ff;
+  --field-fill: #fcfdff;
+  --surface-edge: rgb(40 57 87 / .13);
+  --glass-highlight: rgb(255 255 255 / .85);
+  --glass-lift: 0 8px 24px -9px rgb(16 27 47 / .22);
+  --group-fill: var(--accent-group, rgb(255 255 255 / .42));
+  --group-edge: rgb(67 83 106 / .16);
+  --group-lift: 0 4px 13px -5px rgb(16 23 39 / .16);
   --keyColor-focus-color: rgba(var(--keyColor-rgb), 0.6);
 
   --systemRed: #ff3b30;
@@ -106,17 +128,17 @@
   --labelDivider: #00000026;
   --vibrantDivider: #3c3c434a;
 
-  --glassMaterialBackground: #f5f5f78c;
+  --glassMaterialBackground: var(--accent-glass, rgb(252 253 255 / .64));
   --glassMaterialShadowColor: #0000001a;
   --glassMaterialInnerStroke: #000000;
   --glassMaterialInnerStrokeAlpha: 0.05;
-  --glassMaterialBackdropFilter: saturate(220%) blur(16px);
+  --glassMaterialBackdropFilter: blur(24px) saturate(125%);
 
-  --systemStandardThinMaterialSover: #f6f6f67a;
-  --systemStandardThickMaterialSover: #f6f6f6b8;
+  --systemStandardThinMaterialSover: #fcfdff9e;
+  --systemStandardThickMaterialSover: #fcfdffed;
   --systemHeaderMaterialSover: #ffffffcc;
 
-  --navSidebarSelectedState: #3c3c431a;
+  --navSidebarSelectedState: #e1e7f4;
   --tracklistHoverColor: #0000000f;
   --shelfBG: #0000000d;
   --opaqueShelfBG: #f2f2f2;
@@ -145,34 +167,56 @@
 
 @media (min-width: 1000px) {
   :root {
-    --body-gutter: 40px;
+    --body-gutter: 32px;
   }
 }
 
-@media (min-width: 484px) and (max-width: 767.31px) {
+@media (width < 484px) {
   :root {
-    --web-navigation-width: 33.8842975207vw;
+    --body-gutter: 16px;
+    --section-gap: 20px;
+    --panel-padding: 12px;
+    --control-height: 44px;
+    --compact-control-height: 36px;
+    --nav-row-height: 44px;
+    --player-bottom-offset: 12px;
+  }
+}
+
+@media (484px <= width < 768px) {
+  :root {
+    --web-navigation-width: min(30vw, 216px);
   }
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --pageBG: #1f1f1f;
-  --pageBG-rgb: 31, 31, 31;
+  --pageBG: #171b22;
+  --pageBG-rgb: 23, 27, 34;
 
-  --systemPrimary: #ffffffeb;
-  --systemSecondary: #ffffffa3;
-  --systemTertiary: #ffffff66;
+  --systemPrimary: #f4f6fa;
+  --systemSecondary: #b3becf;
+  --systemTertiary: #9aa8bb;
   --systemQuaternary: #ffffff1a;
   --systemQuinary: #ffffff0d;
 
-  --keyColor: #fa586a;
-  --keyColor-rgb: 250, 88, 106;
-  --keyColor-rollover: #ff5f7a;
-  --keyColor-pressed: #ff4661;
-  --keyColorBG: #fa233b;
-  --selectionColor: #c11b2e;
+  --keyColor: #a7c5ff;
+  --keyColor-rgb: 167, 197, 255;
+  --keyColor-rollover: #c1d5ff;
+  --keyColor-pressed: #90b1f0;
+  --keyColorBG: #a7c5ff;
+  --selectionColor: #a7c5ff;
+  --on-accent: #101f3b;
+  --control-fill: #2e3a4e;
+  --control-active: #304461;
+  --field-fill: #232c3a;
+  --surface-edge: rgb(198 215 240 / .20);
+  --glass-highlight: rgb(255 255 255 / .13);
+  --glass-lift: 0 10px 24px -9px rgb(0 0 0 / .38);
+  --group-fill: var(--accent-group, rgb(89 104 130 / .245));
+  --group-edge: rgb(185 203 230 / .24);
+  --group-lift: 0 4px 13px -5px rgb(0 0 0 / .3);
 
   --systemRed: #ff453a;
   --systemGreen: #32d74b;
@@ -187,19 +231,19 @@
   --labelDivider: #ffffff1a;
   --vibrantDivider: #ebebf530;
 
-  --glassMaterialBackground: #26262899;
+  --glassMaterialBackground: var(--accent-glass, rgb(48 58 73 / .56));
   --glassMaterialShadowColor: #00000033;
   --glassMaterialInnerStroke: #ffffff;
   --glassMaterialInnerStrokeAlpha: 0.25;
 
-  --systemStandardThinMaterialSover: #28282880;
-  --systemStandardThickMaterialSover: #282828b3;
+  --systemStandardThinMaterialSover: #303a498a;
+  --systemStandardThickMaterialSover: #232c3af5;
   --systemHeaderMaterialSover: #1e1e1ecc;
 
-  --navSidebarSelectedState: #ffffff0d;
+  --navSidebarSelectedState: #2c3a51;
   --tracklistHoverColor: #ffffff0f;
   --shelfBG: #ffffff0d;
-  --opaqueShelfBG: #2b2b2b;
+  --opaqueShelfBG: #232c3a;
   --footerBg: #323232;
   --genericJoeColor: #323232;
   --searchBarBorderColor: #ffffff26;
@@ -235,54 +279,23 @@
   }
 }
 
-/*
- * Artwork tint on album and playlist pages (lib/usePageTint.ts): the page's
- * labels recoloured for the artwork's own background.
- */
-[data-tint='dark'] {
-  --systemPrimary: #ffffffeb;
-  --systemSecondary: color-mix(in srgb, #ffffff 64%, var(--page-tint));
-  --systemTertiary: color-mix(in srgb, #ffffff 40%, var(--page-tint));
-  --labelDivider: #ffffff1f;
-  --tracklistHoverColor: #ffffff14;
-  --systemQuinary: #ffffff12;
-  --systemQuaternary: #ffffff24;
-  --button-pill-color: #000000;
-  --button-pill-background-color: #ffffff;
-  --genericJoeColor: color-mix(in srgb, #ffffff 10%, var(--page-tint));
+[data-theme="dark"] {
+  --lyrics-text: var(--systemPrimary);
+  --lyrics-muted: var(--systemSecondary);
+  --lyrics-inactive: #8692a3;
 }
 
-[data-tint='light'] {
-  --systemPrimary: #000000e0;
-  --systemSecondary: color-mix(in srgb, #000000 60%, var(--page-tint));
-  --systemTertiary: color-mix(in srgb, #000000 40%, var(--page-tint));
-  --labelDivider: #0000001f;
-  --tracklistHoverColor: #00000012;
-  --systemQuinary: #0000000f;
-  --systemQuaternary: #00000024;
-  --button-pill-color: #ffffff;
-  --button-pill-background-color: #000000;
-  --genericJoeColor: color-mix(in srgb, #000000 8%, var(--page-tint));
-  color: var(--systemPrimary);
-}
-
-:root[data-theme="dark"],
+/* Video needs fixed contrast regardless of the selected app appearance. */
+[data-theater],
 [data-lyrics-backdrop] {
-  --lyrics-text: #ffffff;
-  --lyrics-muted: #dedede;
-  --lyrics-inactive: #b3b3b3;
-}
-
-[data-lyrics-backdrop] {
-  --lyrics-hover-strength: 2%;
-}
-
-/* The full-screen player uses on-dark colours in both app appearances. */
-[data-full-screen] {
   color-scheme: dark;
   --systemPrimary: var(--systemPrimary-onDark);
   --systemSecondary: var(--systemSecondary-onDark);
   --systemTertiary: var(--systemTertiary-onDark);
   --systemQuaternary: #ffffff2e;
   --systemQuinary: #ffffff1a;
+  --lyrics-text: #fff;
+  --lyrics-muted: #dedede;
+  --lyrics-inactive: #b3b3b3;
+  --lyrics-hover-strength: 2%;
 }

@@ -6,6 +6,8 @@ COPY . .
 RUN --mount=type=cache,target=/pnpm/store corepack enable pnpm && pnpm install --frozen-lockfile --store-dir /pnpm/store
 
 ARG VITE_PARTY_SERVER_URL
+ARG VITE_MCP_URL=/mcp
+ARG VITE_SOURCE_CODE_URL
 RUN pnpm build:site
 
 FROM nginx:stable-alpine

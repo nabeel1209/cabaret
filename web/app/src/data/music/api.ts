@@ -84,8 +84,8 @@ export async function fetchSearch(query: string): Promise<SearchResults> {
 }
 
 /** YouTube Music's Songs shelf for [query]: what an import or a match is chosen from. */
-export async function searchSongs(query: string): Promise<Track[]> {
-  const yt = await getMusicClient();
+export async function searchSongs(query: string, { anonymous = false } = {}): Promise<Track[]> {
+  const yt = await (anonymous ? getInnertube() : getMusicClient());
   const search = await yt.music.search(query, { type: 'song' });
   const shelf = search.songs ?? search.contents?.find((c) => c.type === 'MusicShelf');
   return mapPlaylistTracks((shelf as { contents?: readonly unknown[] } | undefined)?.contents ?? []);
@@ -135,7 +135,9 @@ function playlistTracks(page: YTMusic.Playlist): Paged<Track[]> {
 export async function fetchPlaylist(id: string): Promise<{ page: PlaylistPage; more: Paged<Track[]>['next'] }> {
   const yt = await getMusicClient();
   const playlist = await yt.music.getPlaylist(id);
-  return { page: mapPlaylist(id, playlist), more: playlistTracks(playlist).next };
+  // YouTube.js prefers a responsive header even when it is nested inside an editable one.
+  const editable = playlist.page.contents_memo?.get('MusicEditablePlaylistDetailHeader')?.[0];
+  return { page: mapPlaylist(id, { header: editable ?? playlist.header, items: playlist.items }), more: playlistTracks(playlist).next };
 }
 
 /** See All, moods and genres: whatever the browse id renders as. */
@@ -276,6 +278,37 @@ export async function addToPlaylist(playlistId: string, videoId: string): Promis
 }
 
 export type PlaylistPrivacy = 'PRIVATE' | 'UNLISTED' | 'PUBLIC';
+
+export interface PlaylistDetailsEdit {
+  title?: string;
+  description?: string;
+}
+
+export async function updatePlaylist(playlistId: string, { title, description }: PlaylistDetailsEdit): Promise<void> {
+  const actions = [];
+  if (title !== undefined) actions.push({ action: 'ACTION_SET_PLAYLIST_NAME', playlistName: title });
+  if (description !== undefined) actions.push({ action: 'ACTION_SET_PLAYLIST_DESCRIPTION', playlistDescription: description });
+  if (!actions.length) return;
+  const yt = await getSignedInnertube();
+  const response = await yt.actions.execute('/browse/edit_playlist', {
+    playlistId: playlistId.replace(/^VL/, ''),
+    actions,
+    client: 'YTMUSIC',
+  });
+  const result = response.data as { status?: string; error?: unknown } | undefined;
+  if (!response.success || result?.error || (result?.status && result.status !== 'STATUS_SUCCEEDED')) {
+    throw new Error('YouTube Music couldn’t update this playlist.');
+  }
+}
+
+export async function deletePlaylist(playlistId: string): Promise<void> {
+  const yt = await getSignedInnertube();
+  const response = await yt.actions.execute('/playlist/delete', { playlistId: playlistId.replace(/^VL/, ''), client: 'YTMUSIC' });
+  const result = response.data as { status?: string; error?: unknown } | undefined;
+  if (!response.success || result?.error || (result?.status && result.status !== 'STATUS_SUCCEEDED')) {
+    throw new Error('YouTube Music couldn’t delete this playlist.');
+  }
+}
 
 /**
  * A new playlist holding [videoIds], as YtMusicRepository.createPlaylist
