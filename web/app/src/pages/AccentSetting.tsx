@@ -4,7 +4,7 @@ import { useAppearance } from '@/state/appearance';
 import { settingsUi } from './settingsStyles';
 
 const presets = [
-  { name: 'Default blue', value: null },
+  { name: 'Default plum', value: null },
   { name: 'Teal', value: '#087f8c' },
   { name: 'Green', value: '#387448' },
   { name: 'Amber', value: '#9c5608' },

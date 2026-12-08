@@ -13,7 +13,6 @@ interface Appearance {
 const root = document.documentElement;
 const system = matchMedia('(prefers-color-scheme: dark)');
 const accentStorageKey = 'bitchord:accent';
-const accentProperties = Object.keys(accentTokens(DEFAULT_ACCENT, false));
 
 function readAccent() {
   try {
@@ -24,13 +23,8 @@ function readAccent() {
 }
 
 function applyAccent(accent: string | null) {
-  root.toggleAttribute('data-custom-accent', accent !== null);
-  if (accent === null) {
-    for (const property of accentProperties) root.style.removeProperty(property);
-  } else {
-    const tokens = accentTokens(accent, root.dataset.theme === 'dark');
-    for (const [property, value] of Object.entries(tokens)) root.style.setProperty(property, value);
-  }
+  const tokens = accentTokens(accent ?? DEFAULT_ACCENT, root.dataset.theme === 'dark');
+  for (const [property, value] of Object.entries(tokens)) root.style.setProperty(property, value);
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--pageBG').trim());
 }
 
