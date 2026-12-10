@@ -1,6 +1,13 @@
 package com.music.bitchord.ui.cabaret
 
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.graphics.Color
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -9,7 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
@@ -40,6 +47,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.activity.compose.BackHandler
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -190,6 +201,9 @@ private fun WatchVideoControls(state: CabaretWatch.State, playback: WatchPlaybac
     var sync by remember(video) { mutableIntStateOf(0) }
     var sliderPosition by remember(video) { mutableStateOf<Float?>(null) }
     var player by remember(video) { mutableStateOf<WebView?>(null) }
+    val fullscreen = remember { WatchFullscreen() }
+    BackHandler(enabled = fullscreen.active) { fullscreen.exit() }
+    DisposableEffect(Unit) { onDispose { fullscreen.exit() } }
     val controls = state.live && state.host && !state.pending
 
     if (state.host) {
@@ -227,10 +241,11 @@ private fun WatchVideoControls(state: CabaretWatch.State, playback: WatchPlaybac
     var startedPlayer by remember(video) { mutableIntStateOf(0) }
     androidx.compose.runtime.key(video, startedPlayer) {
         AndroidView(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp).heightIn(max = 260.dp),
-            factory = { viewContext -> createWatchView(viewContext).also { player = it } },
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+            factory = { viewContext -> createWatchView(viewContext, fullscreen).also { player = it } },
             onRelease = { webView ->
                 if (player === webView) player = null
+                fullscreen.exit()
                 webView.stopLoading()
                 webView.destroy()
             },
@@ -320,7 +335,54 @@ private data class WatchPlayerStatus(
 )
 
 @SuppressLint("SetJavaScriptEnabled")
-private fun createWatchView(context: android.content.Context): WebView = WebView(context).apply {
+/**
+ * YouTube's fullscreen button hands the video to [WebChromeClient.onShowCustomView]. Show that
+ * view over the whole window in landscape with the system bars hidden; Back or the player's own
+ * button returns to the room.
+ */
+private class WatchFullscreen {
+    var active by mutableStateOf(false)
+        private set
+    private var view: View? = null
+    private var callback: WebChromeClient.CustomViewCallback? = null
+    private var activity: Activity? = null
+    private var orientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+
+    fun enter(context: android.content.Context, custom: View, onHidden: WebChromeClient.CustomViewCallback) {
+        exit()
+        val host = context.findActivity() ?: return onHidden.onCustomViewHidden()
+        val decor = host.window.decorView as ViewGroup
+        custom.setBackgroundColor(Color.BLACK)
+        decor.addView(custom, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        WindowCompat.getInsetsController(host.window, decor).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+        orientation = host.requestedOrientation
+        host.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        view = custom; callback = onHidden; activity = host; active = true
+    }
+
+    /** Leaves fullscreen, whether the player, Back, or leaving the screen asked for it. */
+    fun exit() {
+        val host = activity ?: return
+        val hidden = callback
+        view?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        WindowCompat.getInsetsController(host.window, host.window.decorView)
+            .show(WindowInsetsCompat.Type.systemBars())
+        host.requestedOrientation = orientation
+        view = null; callback = null; activity = null; active = false
+        hidden?.onCustomViewHidden()
+    }
+}
+
+private tailrec fun android.content.Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+private fun createWatchView(context: android.content.Context, fullscreen: WatchFullscreen): WebView = WebView(context).apply {
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
     settings.allowFileAccess = false
@@ -329,6 +391,12 @@ private fun createWatchView(context: android.content.Context): WebView = WebView
     webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
             request.isForMainFrame
+    }
+    webChromeClient = object : WebChromeClient() {
+        override fun onShowCustomView(view: View, callback: CustomViewCallback) =
+            fullscreen.enter(context, view, callback)
+
+        override fun onHideCustomView() = fullscreen.exit()
     }
     val html = context.assets.open("watch-player.html").bufferedReader().use { it.readText() }
     loadDataWithBaseURL("https://${BuildConfig.APPLICATION_ID}/", html, "text/html", "UTF-8", null)

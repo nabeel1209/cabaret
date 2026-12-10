@@ -1722,7 +1722,8 @@ fun SettingsScreen(
                 )
             }
             val appIconTitle = stringResource(R.string.app_icon)
-            row(appIconTitle, "icon", "launcher", "logo") {
+            // The alternate icons are BitChord artwork; Cabaret ships only its own mark.
+            if (!com.music.bitchord.data.cabaret.Cabaret.enabled) row(appIconTitle, "icon", "launcher", "logo") {
                 var selectedIcon by remember { mutableStateOf(AppIcon.current(context)) }
                 SettingsRow(icon = SfIcons.Apps, title = appIconTitle)
                 Row(
