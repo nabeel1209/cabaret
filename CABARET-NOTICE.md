@@ -14,7 +14,7 @@ See the [GPL-3.0 license](LICENSE) and the
 The `cabaret` Android flavor installs beside BitChord and uses the same native
 player. Build a test APK with `./gradlew :app:assembleCabaretDebug`. The matching
 Wear OS flavor is bundled by the phone build. To test party changes on a
-different server, set `CABARET_PARTY_SERVER` when building. The **Check**
+different server, set `CABARET_PARTY_SERVER` when building. The **Android**
 workflow uploads a universal test APK as `cabaret-android-debug`.
 
 The **Cabaret Android Release** GitHub workflow uses the four

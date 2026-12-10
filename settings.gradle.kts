@@ -17,8 +17,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "BitChord"
 include(":shared")
-include(":desktopUi")
-include(":desktopApp")
 
 // The Android module only when there is an SDK to build it against. A machine
 // set up for the desktop alone has none, and including it there fails at
@@ -41,7 +39,6 @@ gradle.extra["bitchord.androidEnabled"] = androidEnabled
 if (androidEnabled) {
     include(":sharedUi")
     include(":app")
-    include(":tv")
     include(":wearos")
 } else {
     logger.lifecycle("Android modules disabled — building the desktop targets only.")
