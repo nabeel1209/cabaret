@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.music.bitchord.BuildConfig
+import java.net.URLEncoder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -38,10 +39,12 @@ object Cabaret {
         historySetting.value = value
     }
 
-    fun inviteUrl(code: String, server: String?): String =
-        Uri.parse("$origin/invite/$code").buildUpon().apply {
-            if (server != null) appendQueryParameter("server", server)
-        }.build().toString()
+    /** Same shape as Cabaret Web's `inviteUrl`: `/invite/<CODE>`, plus `?server=` for a custom server. */
+    fun inviteUrl(code: String, server: String?): String {
+        val url = "$origin/invite/$code"
+        val custom = server?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() } ?: return url
+        return "$url?server=" + URLEncoder.encode(custom, "UTF-8").replace("+", "%20")
+    }
 
     fun share(context: Context, url: String) {
         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {

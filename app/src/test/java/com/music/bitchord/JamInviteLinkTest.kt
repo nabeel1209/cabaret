@@ -1,5 +1,6 @@
 package com.music.bitchord
 
+import com.music.bitchord.data.cabaret.Cabaret
 import com.music.bitchord.data.listentogether.JamInviteLink
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.listentogether.ProbeResult
@@ -49,13 +50,23 @@ class JamInviteLinkTest {
     @Test
     fun `builds the canonical share URL`() {
         assertEquals(
-            "https://bitchord.kushagrasingh.in/invite/ABC123",
+            if (Cabaret.enabled) "https://music.beel.my.id/invite/ABC123"
+            else "https://bitchord.kushagrasingh.in/invite/ABC123",
             JamInviteLink.url("abc123"),
         )
     }
 
     @Test
     fun `builds the custom server share URL`() {
+        if (Cabaret.enabled) {
+            // Cabaret links always open Cabaret Web; a custom server rides along as ?server=.
+            val custom = "https://music.beel.my.id/invite/ABC123?server=https%3A%2F%2Fmy-party.onrender.com"
+            assertEquals(custom, JamInviteLink.url("abc123", "https://my-party.onrender.com"))
+            assertEquals(custom, JamInviteLink.url("abc123", "https://my-party.onrender.com/"))
+            assertEquals("https://music.beel.my.id/invite/ABC123", JamInviteLink.url("abc123", ""))
+            assertEquals("https://music.beel.my.id/invite/ABC123", JamInviteLink.url("abc123", null))
+            return
+        }
         assertEquals(
             "https://my-party.onrender.com/invite/ABC123",
             JamInviteLink.url("abc123", "https://my-party.onrender.com"),
@@ -135,7 +146,11 @@ class JamInviteLinkTest {
         } else {
             JamInviteLink.url(code, activePartyHost)
         }
-        assertEquals("https://bitchord.kushagrasingh.in/invite/JAM001", link)
+        assertEquals(
+            if (Cabaret.enabled) "https://music.beel.my.id/invite/JAM001"
+            else "https://bitchord.kushagrasingh.in/invite/JAM001",
+            link,
+        )
     }
 
     @Test
@@ -147,7 +162,11 @@ class JamInviteLinkTest {
         } else {
             JamInviteLink.url(code, customHost)
         }
-        assertEquals("https://custom.jam.example.com/invite/JAM002", link)
+        assertEquals(
+            if (Cabaret.enabled) "https://music.beel.my.id/invite/JAM002?server=https%3A%2F%2Fcustom.jam.example.com"
+            else "https://custom.jam.example.com/invite/JAM002",
+            link,
+        )
         assertNotEquals("https://bitchord.kushagrasingh.in/invite/JAM002", link)
     }
 
