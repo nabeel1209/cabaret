@@ -71,7 +71,9 @@ jobs:
           asset="Cabaret-v$version.apk"
           cp "$apk" "release/$asset"
           apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
-          digest=$("$apksigner" verify --print-certs "release/$asset" | awk '/Signer #1 certificate SHA-256 digest:/ { print $NF }')
+          certs=$("$apksigner" verify --print-certs "release/$asset")
+          printf '%s\n' "$certs"
+          digest=$(printf '%s\n' "$certs" | awk '/certificate SHA-256 digest:/ { print $NF; exit }' | tr -d ':')
           CERTIFICATE_DIGEST="$digest" python3 - <<'PY'
           import json
           import os
