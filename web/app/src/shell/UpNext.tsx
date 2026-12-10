@@ -147,7 +147,7 @@ export function UpNext({ closeButton }: { closeButton?: ReactNode }) {
   const upcoming = queue.map((entry, at) => ({ entry, at })).filter(({ at }) => at > index);
   const beforeAutoplay = upcoming.filter(({ at }) => at < autoplayAt);
   const afterAutoplay = upcoming.filter(({ at }) => at >= autoplayAt);
-  const playingFrom = queue[index]?.source?.title;
+  const playingFrom = inParty ? null : queue[index]?.source?.title;
 
   const rows = (items: typeof upcoming) =>
     items.map(({ entry, at }) => (
@@ -201,32 +201,34 @@ export function UpNext({ closeButton }: { closeButton?: ReactNode }) {
           </Menu>
         )}
       </div>
-      <QueueParty />
-      {playingFrom && <p className="truncate px-(--panel-padding) pb-2 type-body-reduced text-secondary">Playing from {playingFrom}</p>}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-12 [scrollbar-width:thin]">
+        <QueueParty />
+        {playingFrom && <p className="shrink-0 truncate px-(--panel-padding) pb-2 type-body-reduced text-secondary">Playing from {playingFrom}</p>}
 
-      {upcoming.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-(--panel-padding) pb-12 text-center type-callout text-secondary">
-          <p className="type-callout-emphasized">Nothing in Up Next</p>
-          <p>
-            {autoplay && repeat === 'off' && index >= 0
-              ? 'AutoPlay is finding similar music.'
-              : 'Songs you play next appear here.'}
-          </p>
-        </div>
-      ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-12 [scrollbar-width:thin]">
-          <ol className={list}>{rows(beforeAutoplay)}</ol>
-          {afterAutoplay.length > 0 && (
-            <>
-              <h4 className="mx-2.5 mt-[18px] mb-0.5 flex items-center gap-1.5 type-callout-emphasized">
-                <InfinityIcon size={14} strokeWidth={2.4} /> AutoPlay
-              </h4>
-              <p className="mx-2.5 mb-2 type-callout text-secondary">Similar music, from YouTube Music’s radio.</p>
-              <ol className={list}>{rows(afterAutoplay)}</ol>
-            </>
-          )}
-        </div>
-      )}
+        {upcoming.length === 0 ? (
+          <div className="flex min-h-24 flex-1 flex-col items-center justify-center gap-2 px-(--panel-padding) text-center type-callout text-secondary">
+            <p className="type-callout-emphasized">Nothing in Up Next</p>
+            <p>
+              {autoplay && repeat === 'off' && index >= 0
+                ? 'AutoPlay is finding similar music.'
+                : 'Songs you play next appear here.'}
+            </p>
+          </div>
+        ) : (
+          <div className="px-2">
+            <ol className={list}>{rows(beforeAutoplay)}</ol>
+            {afterAutoplay.length > 0 && (
+              <>
+                <h4 className="mx-2.5 mt-[18px] mb-0.5 flex items-center gap-1.5 type-callout-emphasized">
+                  <InfinityIcon size={14} strokeWidth={2.4} /> AutoPlay
+                </h4>
+                <p className="mx-2.5 mb-2 type-callout text-secondary">Similar music, from YouTube Music’s radio.</p>
+                <ol className={list}>{rows(afterAutoplay)}</ol>
+              </>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

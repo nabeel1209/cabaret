@@ -40,6 +40,8 @@ import kotlinx.coroutines.withContext
  * mention it again.
  */
 object PlaybackTracker {
+    private fun sharingEnabled(): Boolean = com.music.bitchord.data.cabaret.Cabaret.shareHistory.value
+
 
     private const val TAG = "BitChord"
 
@@ -111,6 +113,11 @@ object PlaybackTracker {
      * a pause/resume does not register a second play.
      */
     fun onPlaying(videoId: String) {
+        if (!sharingEnabled()) {
+            session = null
+            opening = null
+            return
+        }
         if (!VIDEO_ID.matches(videoId)) return
         if (Innertube.cookie == null) return
         // A downloaded track plays perfectly well with the radio off — the
@@ -165,6 +172,11 @@ object PlaybackTracker {
      * [REPORT_INTERVAL_SECONDS] of new audio.
      */
     fun onProgress(videoId: String, positionSeconds: Long) {
+        if (!sharingEnabled()) {
+            session = null
+            opening = null
+            return
+        }
         val current = session ?: return
         if (current.videoId != videoId) return
         if (!current.atrSent && positionSeconds >= current.tracking.atrAfterSeconds) {
@@ -172,6 +184,7 @@ object PlaybackTracker {
             val atrUrl = current.tracking.atrUrl
             if (atrUrl != null) {
                 scope.launch(TrackLog.about(videoId)) {
+                    if (!sharingEnabled()) return@launch
                     runCatching { Innertube.pingAtr(atrUrl, current.cpn) }
                         .onFailure { TrackLog.w(TAG, "atr ping failed for $videoId: ${it.message}") }
                 }
@@ -220,7 +233,7 @@ object PlaybackTracker {
      */
     private suspend fun openWithRetries(videoId: String) {
         repeat(OPEN_ATTEMPTS) { attempt ->
-            if (opening != videoId) return
+            if (!sharingEnabled() || opening != videoId) return
             val settled = try {
                 open(videoId)
             } catch (e: CancellationException) {
@@ -253,6 +266,7 @@ object PlaybackTracker {
             TrackLog.w(TAG, "no signature timestamp yet; retrying history for $videoId")
             return@withLock false
         }
+        if (!sharingEnabled()) return@withLock true
         val tracking = Innertube.playbackTracking(videoId, signatureTimestamp)
         if (tracking == null) {
             TrackLog.d(TAG, "no playback tracking for $videoId (guest, or the player declined)")
@@ -261,6 +275,7 @@ object PlaybackTracker {
             return@withLock true
         }
         val fresh = Session(videoId, Innertube.newCpn(), tracking)
+        if (!sharingEnabled()) return@withLock true
         val status = Innertube.pingPlayback(tracking.playbackUrl, fresh.cpn)
         session = fresh
         _registeredPlays.value++
@@ -275,6 +290,7 @@ object PlaybackTracker {
         if (!final && positionSeconds <= target.reportedSeconds) return
         target.flushingTo = maxOf(target.flushingTo, positionSeconds)
         lock.withLock {
+            if (!sharingEnabled()) return@withLock
             val status = Innertube.pingWatchtime(url, target.cpn, positionSeconds, final)
             target.reportedSeconds = maxOf(target.reportedSeconds, positionSeconds)
             TrackLog.d(

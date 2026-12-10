@@ -42,7 +42,7 @@ func NewHub() *Hub {
 	}
 }
 
-func (h *Hub) Attach(code, memberId string, conn *websocket.Conn) *SafeConn {
+func (h *Hub) Attach(code, memberId string, conn *websocket.Conn, replacedCloseCode int) *SafeConn {
 	sc := NewSafeConn(conn)
 	h.mu.Lock()
 	room, ok := h.sockets[code]
@@ -56,6 +56,9 @@ func (h *Hub) Attach(code, memberId string, conn *websocket.Conn) *SafeConn {
 
 	// Close previous connection outside lock so it doesn't stall other parties
 	if prev != nil && prev != sc {
+		if replacedCloseCode != 0 {
+			_ = prev.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(replacedCloseCode, "session replaced"), time.Now().Add(250*time.Millisecond))
+		}
 		_ = prev.Close()
 	}
 	return sc
@@ -140,9 +143,13 @@ func (h *Hub) CloseMember(code, memberId string) {
 	h.mu.RLock()
 	room := h.sockets[code]
 	var target *SafeConn
-	if room != nil { target = room[memberId] }
+	if room != nil {
+		target = room[memberId]
+	}
 	h.mu.RUnlock()
-	if target != nil { _ = target.Close() }
+	if target != nil {
+		_ = target.Close()
+	}
 }
 
 func (h *Hub) Broadcast(code string, payload interface{}, skipMemberId string) {

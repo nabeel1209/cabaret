@@ -12,6 +12,7 @@ data class LocalPlaylist(
     val id: String,
     val title: String,
     val songs: List<Song>,
+    val description: String = "",
 ) {
     val browseId: String get() = "local:playlist:$id"
 }
@@ -57,7 +58,7 @@ object LocalPlaylistStore {
                     )
                     songs.add(song)
                 }
-                list.add(LocalPlaylist(id, title, songs))
+                list.add(LocalPlaylist(id, title, songs, obj.optString("description")))
             }
             _playlists.value = list
         }
@@ -67,6 +68,14 @@ object LocalPlaylistStore {
         val id = "sp_local_" + System.currentTimeMillis()
         val playlist = LocalPlaylist(id = id, title = title, songs = songs)
         val updated = listOf(playlist) + _playlists.value.filterNot { it.id == id }
+        _playlists.value = updated
+        persist(updated)
+        return playlist
+    }
+
+    fun saveCabaretPlaylist(id: String, title: String, description: String, songs: List<Song>): LocalPlaylist {
+        val playlist = LocalPlaylist("cabaret_$id", title, songs, description)
+        val updated = listOf(playlist) + _playlists.value.filterNot { it.id == playlist.id }
         _playlists.value = updated
         persist(updated)
         return playlist
@@ -89,6 +98,14 @@ object LocalPlaylistStore {
         persist(updated)
     }
 
+    fun updateCabaretPlaylist(id: String, title: String, description: String) {
+        val updated = _playlists.value.map { playlist ->
+            if (playlist.id == id) playlist.copy(title = title, description = description) else playlist
+        }
+        _playlists.value = updated
+        persist(updated)
+    }
+
     fun getPlaylist(id: String): LocalPlaylist? {
         val cleanId = id.removePrefix("local:playlist:").removePrefix("VL")
         return _playlists.value.firstOrNull { it.id == cleanId || it.id == id || it.browseId == id }
@@ -102,6 +119,7 @@ object LocalPlaylistStore {
                 val pObj = JSONObject()
                 pObj.put("id", playlist.id)
                 pObj.put("title", playlist.title)
+                pObj.put("description", playlist.description)
                 val songsArray = JSONArray()
                 for (song in playlist.songs) {
                     val sObj = JSONObject()

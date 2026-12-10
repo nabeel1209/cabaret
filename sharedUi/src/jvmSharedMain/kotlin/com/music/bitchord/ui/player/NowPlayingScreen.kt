@@ -819,6 +819,9 @@ fun NowPlayingScreen(
      * for every neighbour the drag crosses. See [PartySync.beginQueueDrag].
      */
     onQueueDragActiveChange: (Boolean) -> Unit = {},
+    queueHeaderAction: (@Composable () -> Unit)? = null,
+    neutralBackdrop: Color? = null,
+    queueAttribution: ((Int, Song) -> String?)? = null,
     onClearQueue: () -> Unit,
     onOpenMenu: () -> Unit,
     onOpenAlbum: (String) -> Unit,
@@ -1768,6 +1771,7 @@ fun NowPlayingScreen(
     // Tablet-sized players use the full-cover blur in all three states, and so
     // does the phone under the simple theme — see the backdrop.
     val tabletArtworkBackdrop = tabletSizedPlayer(windowWidth)
+    val cabaretBackdrop = neutralBackdrop.takeIf { playerTheme == PlayerTheme.DEFAULT }
     // Owned by the song-level player composition, not by any one screen state.
     // Opening lyrics/queue, and rotating into or out of landscape, therefore
     // reuse the same tiny pre-blurred bitmap instead of running a screen-sized
@@ -2089,7 +2093,11 @@ fun NowPlayingScreen(
                     background = { backgroundModifier ->
                         // The whole screen is the sheets' frost source: there is
                         // no full-bleed banner here to be it instead.
-                        fullArtworkBlurContent(backgroundModifier.hazeSource(playerHaze))
+                        if (cabaretBackdrop != null) {
+                            Box(backgroundModifier.hazeSource(playerHaze).background(cabaretBackdrop))
+                        } else {
+                            fullArtworkBlurContent(backgroundModifier.hazeSource(playerHaze))
+                        }
                     },
                     artwork = { artworkModifier ->
                         LandscapeArtwork(
@@ -2333,6 +2341,8 @@ fun NowPlayingScreen(
                             onMove = onMoveInQueue,
                             onClear = onClearQueue,
                             onDragActiveChange = onQueueDragActiveChange,
+                            headerAction = queueHeaderAction,
+                            attribution = queueAttribution,
                             modifier = Modifier.fillMaxSize(),
                         )
                     },
@@ -2344,7 +2354,7 @@ fun NowPlayingScreen(
                     .fillMaxSize()
                     .onSizeChanged { playerBounds = it }
                     .then(dockHost)
-                    .background(Color.Black),
+                    .background(cabaretBackdrop ?: Color.Black),
             ) {
                 // Three themes, one rule between them: a full-screen Spotify Canvas
                 // is its own backdrop until a panel opens.
@@ -2362,9 +2372,9 @@ fun NowPlayingScreen(
                 // Default: the artwork's own mesh under the main player, with the
                 // blurred cover fading in over it for the lyrics and queue, which
                 // have no sleeve for a mesh to carry on from.
-                val legacyMeshBackdrop = !tabletArtworkBackdrop && !spotifyCanvasPresentation &&
+                val legacyMeshBackdrop = cabaretBackdrop == null && !tabletArtworkBackdrop && !spotifyCanvasPresentation &&
                     playerTheme == PlayerTheme.LEGACY
-                val artworkMeshBackdrop = !tabletArtworkBackdrop && playerTheme == PlayerTheme.DEFAULT
+                val artworkMeshBackdrop = cabaretBackdrop == null && !tabletArtworkBackdrop && playerTheme == PlayerTheme.DEFAULT
                 val fullArtworkBackdropAlpha by animateFloatAsState(
                     targetValue = if (
                         !legacyMeshBackdrop &&
@@ -2418,9 +2428,9 @@ fun NowPlayingScreen(
                         },
                     )
                 }
-                fullArtworkBlurContent(
-                    Modifier.graphicsLayer { alpha = fullArtworkBackdropAlpha },
-                )
+                if (cabaretBackdrop == null) {
+                    fullArtworkBlurContent(Modifier.graphicsLayer { alpha = fullArtworkBackdropAlpha })
+                }
 
                 // Mount once, behind the controls. A known portrait aspect changes the
                 // invisible view to full-player bounds before its first frame is shown.
@@ -3988,6 +3998,8 @@ fun NowPlayingScreen(
                                     onClear = onClearQueue,
                                     onScrollingChange = { queueScrolling = it },
                                     onDragActiveChange = onQueueDragActiveChange,
+                                    headerAction = queueHeaderAction,
+                                    attribution = queueAttribution,
                                     collapsePlayerOnScroll = true,
                                     onRevealPlayer = { queueControlsOpen = true },
                                     onHidePlayer = { queueControlsOpen = false },

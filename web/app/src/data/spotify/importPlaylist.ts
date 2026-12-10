@@ -64,7 +64,7 @@ async function readSpotifyPlaylist(
   signal: AbortSignal,
 ): Promise<PublicSpotifyPlaylist> {
   const bridge = getBridge();
-  if (!bridge) throw new Error('Install the BitChord extension to import playlists.');
+  if (!bridge) throw new Error('Install the Cabaret extension to import playlists.');
   if (publicImport) {
     return bridge.call('spotify.publicPlaylist', { playlistId: id }, { timeoutMs: 20000, signal });
   }

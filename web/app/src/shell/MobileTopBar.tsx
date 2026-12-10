@@ -5,7 +5,7 @@ import { UpNextIcon } from '@/components/icons/Transport';
 import { useUi } from '@/state/ui';
 
 /** Below 484px the sidebar folds into this bar and a drawer (report §11). */
-export function MobileTopBar() {
+export function MobileTopBar({ hideQueue = false }: { hideQueue?: boolean }) {
   const setDrawerOpen = useUi((s) => s.setDrawerOpen);
   const drawerOpen = useUi((s) => s.drawerOpen);
   const queueOpen = useUi((s) => s.sidePanel === 'up-next');
@@ -15,13 +15,13 @@ export function MobileTopBar() {
       <button className="grid size-11 place-items-center rounded-full bg-quinary text-key" aria-label="Open menu" aria-controls="main-sidebar" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}>
         <Menu size={20} strokeWidth={2} />
       </button>
-      <PrefetchLink to="/home" className="inline-flex items-center gap-1.5 justify-self-center type-[700_16px/20px]" aria-label="BitChord, Home">
-        <LogoMark size={20} className="text-primary" />
-        <span>BitChord</span>
+      <PrefetchLink to="/home" className="inline-flex items-center gap-1.5 justify-self-center type-[700_16px/20px]" aria-label="Cabaret, Home">
+        <LogoMark size={20} />
+        <span>Cabaret</span>
       </PrefetchLink>
-      <button className="grid size-11 place-items-center rounded-full bg-quinary text-key aria-pressed:text-key" aria-label="Up Next" aria-pressed={queueOpen} onClick={() => toggleSidePanel('up-next')}>
+      {!hideQueue && <button className="grid size-11 place-items-center rounded-full bg-quinary text-key aria-pressed:text-key" aria-label="Up Next" aria-pressed={queueOpen} onClick={() => toggleSidePanel('up-next')}>
         <UpNextIcon size={20} />
-      </button>
+      </button>}
     </header>
   );
 }

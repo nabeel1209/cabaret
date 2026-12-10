@@ -41,6 +41,7 @@
   --section-gap: 24px;
   --panel-padding: 16px;
   --control-height: 36px;
+  --music-search-height: 48px;
   --compact-control-height: 30px;
   --settings-row-height: 44px;
   --nav-row-height: 36px;
@@ -93,8 +94,10 @@
   --systemTertiary-onDark: #ffffff66;
 
   --lyrics-text: var(--systemPrimary);
+  --lyrics-highlight: #17141b;
+  --lyrics-current-line: #3a343f;
   --lyrics-muted: var(--systemSecondary);
-  --lyrics-inactive: #536174;
+  --lyrics-inactive: #5f606b;
 
   --keyColor: #2449b5;
   --keyColor-rgb: 36, 73, 181;
@@ -280,8 +283,10 @@
 
 [data-theme="dark"] {
   --lyrics-text: var(--systemPrimary);
+  --lyrics-highlight: #fff;
+  --lyrics-current-line: #c5c0cb;
   --lyrics-muted: var(--systemSecondary);
-  --lyrics-inactive: #8692a3;
+  --lyrics-inactive: #a0aab8;
 }
 
 /* Video needs fixed contrast regardless of the selected app appearance. */
@@ -294,6 +299,8 @@
   --systemQuaternary: #ffffff2e;
   --systemQuinary: #ffffff1a;
   --lyrics-text: #fff;
+  --lyrics-highlight: #fff;
+  --lyrics-current-line: #dedede;
   --lyrics-muted: #dedede;
   --lyrics-inactive: #b3b3b3;
   --lyrics-hover-strength: 2%;

@@ -1,4 +1,4 @@
-import { ListPlus } from 'lucide-react';
+import { Link2, ListPlus } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { Link, Navigate, useParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
@@ -7,6 +7,7 @@ import { LibraryPlaylistCard } from '@/components/music/PlaylistActions';
 import { EmptyState, LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
 import { TrackList } from '@/components/music/TrackList';
 import { isLibrarySection, isSystemPlaylist, LIBRARY_SECTIONS } from '@/data/music/library';
+import { moodPlaylistPastePath } from '@/data/music/localPlaylists';
 import { useLibrary, useSignedIn, useYouTubeReady } from '@/data/music/queries';
 import { useYtAuth } from '@/extension/useYtAuth';
 import { LibrarySkeleton } from '@/skeletons/PageSkeletons';
@@ -44,13 +45,16 @@ export default function LibraryPage() {
   const title = LIBRARY_SECTIONS[section].title;
   const playlistHeader = section === 'playlists' ? (
     <PageHeader title={title} action={
-      <Link
-        to="/spotify/import"
-        className="primary-action"
-      >
-        <ListPlus size={17} aria-hidden="true" />
-        Import from Spotify
-      </Link>
+      <div className="flex flex-wrap gap-2">
+        <Link to={moodPlaylistPastePath} className="secondary-action">
+          <Link2 size={17} aria-hidden="true" />
+          Import from MCP
+        </Link>
+        <Link to="/spotify/import" className="primary-action">
+          <ListPlus size={17} aria-hidden="true" />
+          Import from Spotify
+        </Link>
+      </div>
     } />
   ) : null;
   const header = playlistHeader ?? <PageHeader title={title} />;
@@ -61,7 +65,7 @@ export default function LibraryPage() {
         {header}
         <EmptyState
           title="Sign in to see your library"
-          detail="BitChord uses the YouTube Music account this browser is signed in to. Sign in on music.youtube.com, then come back."
+          detail="Cabaret uses the YouTube Music account this browser is signed in to. Sign in on music.youtube.com, then come back."
         />
       </>
     );

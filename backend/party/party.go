@@ -408,6 +408,11 @@ func withoutQueuedAutoplay(queue []*Track, queueIndex int, tracks []*Track) []*T
 }
 
 func (p *PlaybackState) AddUpcoming(member *Member, tracks []*Track, playNext bool) (bool, string) {
+	memberId, addedBy := queueContributor(member)
+	return p.addUpcoming(memberId, addedBy, tracks, playNext)
+}
+
+func (p *PlaybackState) addUpcoming(memberId *string, addedBy *QueueContributor, tracks []*Track, playNext bool) (bool, string) {
 	currentUpcoming := 0
 	if p.QueueIndex >= 0 {
 		currentUpcoming = len(p.Queue) - 1 - p.QueueIndex
@@ -436,7 +441,6 @@ func (p *PlaybackState) AddUpcoming(member *Member, tracks []*Track, playNext bo
 	if len(toAdd) == 0 {
 		return false, "no_tracks"
 	}
-	memberId, addedBy := queueContributor(member)
 	for i, track := range toAdd {
 		toAdd[i] = p.newQueueEntry(track, addedBy)
 	}
@@ -656,17 +660,20 @@ type Party struct {
 	Code       string
 	Members    map[string]*Member
 	Playback   *PlaybackState
+	Watch      *WatchPlayback
 	MaxMembers int
 	// HostOnlyControl restricts every playback and queue action to the host.
 	//
 	// Deliberately on Party rather than on PlaybackState: it changes rarely and
 	// PlaybackState.ToWire rides the heartbeat to every device every few
-	// seconds. It travels with MaxMembers on the members frame instead, which
-	// is only sent when something about the membership actually changes.
-	HostOnlyControl bool
-	CreatedAtMs     int64
-	TouchedAtMs     int64
-	EmptySinceMs    *int64
+	// seconds. It travels with MaxMembers on the members frame when membership,
+	// room settings, or pending song requests change.
+	HostOnlyControl   bool
+	songRequests      []SongRequest
+	lastSongRequestId int
+	CreatedAtMs       int64
+	TouchedAtMs       int64
+	EmptySinceMs      *int64
 }
 
 func NewParty(code string) *Party {
@@ -801,7 +808,12 @@ func (p *Party) Remove(memberId string) *Member {
 		return nil
 	}
 	delete(p.Members, memberId)
-	if m.IsHost && len(p.Members) > 0 {
+	p.removeSongRequests(memberId)
+	if m.IsHost && p.Watch != nil {
+		if next := p.nextWatchHost(); next != nil {
+			next.IsHost = true
+		}
+	} else if m.IsHost && len(p.Members) > 0 {
 		for _, next := range p.Members {
 			next.IsHost = true
 			break
@@ -907,6 +919,12 @@ func (p *Party) ToWire() map[string]interface{} {
 	for _, m := range membersList {
 		membersWire = append(membersWire, m.ToWire())
 	}
+	if p.Watch != nil {
+		return map[string]interface{}{
+			"code": p.Code, "createdAtMs": p.CreatedAtMs, "maxMembers": p.MaxMembers,
+			"members": membersWire, "playback": *p.Watch, "serverMs": now,
+		}
+	}
 
 	return map[string]interface{}{
 		"code":            p.Code,
@@ -916,6 +934,7 @@ func (p *Party) ToWire() map[string]interface{} {
 		"members":         membersWire,
 		"playback":        p.Playback.ToWire(now),
 		"queue":           p.Playback.QueueToWire(),
+		"songRequests":    p.SongRequests(),
 		"serverMs":        now,
 	}
 }
@@ -967,6 +986,14 @@ func (s *PartyStore) CreateWithLimit(maxParties int) (*Party, error) {
 }
 
 func (s *PartyStore) CreateWithLimits(maxParties, maxMembers int) (*Party, error) {
+	return s.create(maxParties, maxMembers, "")
+}
+
+func (s *PartyStore) CreateWatch(maxParties int, displayName string) (*Party, error) {
+	return s.create(maxParties, config.MaxMembers, displayName)
+}
+
+func (s *PartyStore) create(maxParties, maxMembers int, watchHost string) (*Party, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if maxParties > 0 && len(s.parties) >= maxParties {
@@ -977,6 +1004,13 @@ func (s *PartyStore) CreateWithLimits(maxParties, maxMembers int) (*Party, error
 		code := codes.NewCode()
 		if _, exists := s.parties[code]; !exists {
 		p := NewPartyWithMaxMembers(code, maxMembers)
+			if watchHost != "" {
+				p.Watch = &WatchPlayback{Status: WatchPaused, AnchorMs: p.CreatedAtMs}
+				p.HostOnlyControl = true
+				if _, err := p.JoinWatch(watchHost); err != nil {
+					return nil, err
+				}
+			}
 			s.parties[code] = p
 			return p, nil
 		}

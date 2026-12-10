@@ -190,7 +190,10 @@ fun ListenTogetherScreen(
     /** The invite URL for a code, pointing at whichever server holds the party. */
     val inviteLinkFor: (String) -> String = { partyCode ->
         val host = ListenTogether.activePartyServerBase()
-        if (host == null || host == ListenTogether.defaultServer) {
+        val default = if (com.music.bitchord.data.cabaret.Cabaret.enabled) {
+            com.music.bitchord.data.cabaret.Cabaret.partyOrigin
+        } else ListenTogether.defaultServer
+        if (host == null || host == default) {
             JamInviteLink.url(partyCode, null)
         } else {
             JamInviteLink.url(partyCode, host)
@@ -518,6 +521,9 @@ fun ListenTogetherScreen(
             // a thing to look back over while a party is running; on the page
             // that offers to start one it is a list of somebody else's evening,
             // under a button that has not been pressed yet.
+            if (com.music.bitchord.data.cabaret.Cabaret.enabled) {
+                com.music.bitchord.ui.cabaret.CabaretSongRequests(state)
+            }
             PartyActivityList(activity)
         }
 

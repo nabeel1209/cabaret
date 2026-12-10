@@ -1041,8 +1041,9 @@ object YtMusicRepository {
         title: String,
         privacy: PlaylistPrivacy,
         videoIds: List<String> = emptyList(),
+        description: String? = null,
     ): Result<String> = call("playlist:create") {
-        Innertube.createPlaylist(title, privacy, videoIds = videoIds)
+        Innertube.createPlaylist(title, privacy, description = description, videoIds = videoIds)
     }
 
     /**

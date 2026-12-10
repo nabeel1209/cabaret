@@ -7,7 +7,7 @@ export function useImportToYouTubeMusic() {
   const navigate = useNavigate();
   return useMutation({
     mutationFn: ({ title, videoIds, privacy }: { title: string; videoIds: string[]; privacy?: PlaylistPrivacy }) =>
-      createPlaylist(title, videoIds, 'Imported from Spotify with BitChord', privacy),
+      createPlaylist(title, videoIds, 'Imported from Spotify with Cabaret', privacy),
     onSuccess: (playlistId) => {
       const browseId = playlistId.startsWith('VL') ? playlistId : `VL${playlistId}`;
       void queryClient.invalidateQueries({ queryKey: ['music', 'library'] });

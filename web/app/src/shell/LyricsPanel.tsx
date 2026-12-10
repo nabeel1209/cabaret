@@ -90,9 +90,10 @@ function isAwayFromLyric(container: HTMLElement, target: HTMLElement): boolean {
   return Math.abs(container.scrollTop - top) > 24;
 }
 
-// Keep inactive text readable and mark the line at the actual playback time.
+// Keep the playback highlight legible across accents and lyric backdrops.
 const LYRIC_CONTRAST = `
   :host {
+    --am-lyrics-highlight-color: var(--lyrics-highlight);
     --lyplus-text-secondary: var(--lyrics-muted);
     --am-lyrics-highlight-surface: var(--lyrics-hover);
   }
@@ -111,6 +112,14 @@ const LYRIC_CONTRAST = `
   .lyrics-romanization-container { opacity: 1; transition: none; }
   .lyrics-container:not(.is-unsynced) .lyrics-line:not(.lyrics-gap) .main-vocal-container {
     --lyplus-text-secondary: var(--lyrics-inactive);
+  }
+  .lyrics-container:not(.is-unsynced) .lyrics-line.active .main-vocal-container {
+    --lyplus-text-secondary: var(--lyrics-current-line);
+  }
+  .lyrics-line.active .main-vocal-container .lyrics-syllable.finished.no-chars:not(.line-synced),
+  .lyrics-line.active .main-vocal-container .lyrics-syllable.finished:not(.line-synced) span.char {
+    background-image: none !important;
+    background-color: var(--lyrics-current-line) !important;
   }
   .lyrics-container:not(.is-unsynced) .lyrics-line:not(.active, .lyrics-gap) .main-vocal-container {
     --lyplus-text-primary: var(--lyrics-inactive);
@@ -163,7 +172,7 @@ function LyricsView({ ttml, full, synced }: { ttml: string; full: boolean; synce
     el.autoScroll = true;
     el.noBlur = true;
     el.fontFamily = LYRIC_FONT;
-    el.className = 'block min-h-0 flex-1 overflow-hidden [--am-lyrics-highlight-color:var(--keyColor)]';
+    el.className = 'block min-h-0 flex-1 overflow-hidden';
     el.toggleAttribute('data-full', full);
     const onLineClick = (event: Event) => {
       const timestamp = (event as CustomEvent<{ timestamp: number }>).detail?.timestamp;
@@ -477,7 +486,7 @@ const fullSizes =
 /**
  * The lyrics, with their provider picker and empty states: the side panel
  * (report §7), and the right-hand column of the full-screen player, where the
- * lines are larger and use the theme’s playback accent.
+ * lines are larger and use the same contrast as the side panel.
  */
 export function LyricsPanel({ variant = 'panel', closeButton }: { variant?: 'panel' | 'full'; closeButton?: ReactNode }) {
   const lyrics = useLyrics();

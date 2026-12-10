@@ -32,6 +32,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -131,6 +133,8 @@ import com.music.bitchord.auth.YtMusicLoginScreen
 import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.listentogether.JamInviteLink
+import com.music.bitchord.data.cabaret.Cabaret
+import com.music.bitchord.data.cabaret.CabaretWatch
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.listentogether.partyQueueIndexOf
 import com.music.bitchord.data.NerdStats
@@ -195,6 +199,7 @@ import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
 import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.playback.LinkRequest
 import com.music.bitchord.playback.MusicLink
+import com.music.bitchord.playback.toPartyTrack
 import com.music.bitchord.playback.OriginalVersion
 import com.music.bitchord.playback.PlayerDeepLink
 import com.music.bitchord.playback.QueueBuilder
@@ -249,6 +254,17 @@ import com.music.bitchord.playback.rememberMediaController
 import com.music.bitchord.playback.rememberPlayerState
 import com.music.bitchord.playback.setQueueDragActive
 import com.music.bitchord.ui.MainViewModel
+import com.music.bitchord.ui.cabaret.CabaretAbout
+import com.music.bitchord.ui.cabaret.CabaretAppearance
+import com.music.bitchord.ui.cabaret.CabaretBrowsePage
+import com.music.bitchord.ui.cabaret.CabaretHomeHeader
+import com.music.bitchord.ui.cabaret.CabaretMcp
+import com.music.bitchord.ui.cabaret.CabaretPlaylists
+import com.music.bitchord.ui.cabaret.CabaretShare
+import com.music.bitchord.ui.cabaret.CabaretShareDialog
+import com.music.bitchord.ui.cabaret.CabaretSharedTrack
+import com.music.bitchord.ui.cabaret.CabaretSongRequests
+import com.music.bitchord.ui.cabaret.CabaretWatchScreen
 import com.music.bitchord.ui.SearchSource
 import com.music.bitchord.ui.components.BottomFadeScrim
 import com.music.bitchord.ui.components.TopFadeBlur
@@ -529,6 +545,12 @@ private fun BitChordApp(
     viewModel: MainViewModel = viewModel(),
 ) {
     val context = LocalContext.current
+    var cabaretShare by remember { mutableStateOf<CabaretShare?>(null) }
+    cabaretShare?.let { links -> CabaretShareDialog(links) { cabaretShare = null } }
+    fun shareMusic(path: String, youtube: String) {
+        if (Cabaret.enabled) cabaretShare = CabaretShare("${Cabaret.origin}$path", youtube)
+        else Cabaret.share(context, youtube)
+    }
     val clipboard = LocalClipboardManager.current
     val hazeState = remember { HazeState() }
     // Recording the backdrop layer costs a draw pass, so it only runs when a
@@ -769,6 +791,26 @@ private fun BitChordApp(
     }
     val autoplay by AppSettings.autoplay.collectAsStateWithLifecycle()
     val partyState by ListenTogether.state.collectAsStateWithLifecycle()
+    var showCabaretRequests by remember { mutableStateOf(false) }
+    LaunchedEffect(partyState.inParty) {
+        if (!partyState.inParty) showCabaretRequests = false
+    }
+    if (showCabaretRequests && partyState.inParty) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showCabaretRequests = false },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) { CabaretSongRequests(partyState) }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { showCabaretRequests = false }) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            },
+        )
+    }
+    LaunchedEffect(partyState.inParty) {
+        if (Cabaret.enabled && partyState.inParty && CabaretWatch.state.value.room != null) CabaretWatch.leave()
+    }
     // The same answer the playback service acts on, rather than a second one
     // derived here — see [autoplayEnabledFor]. Drawing the local preference in
     // a party made the toggle lie in both directions: a listener whose own
@@ -1096,6 +1138,12 @@ private fun BitChordApp(
     }
     val controller = rememberMediaController()
     val player = rememberPlayerState(controller)
+    val activeWatchRoom = if (Cabaret.enabled) CabaretWatch.state.collectAsStateWithLifecycle().value.room else null
+    val watchingTogether = route is AppRoute.WatchTogether && activeWatchRoom != null &&
+        (route.code == null || Cabaret.watchCode(route.code) == activeWatchRoom.code)
+    LaunchedEffect(watchingTogether, player.isPlaying, controller) {
+        if (watchingTogether && player.isPlaying) controller?.pause()
+    }
     // A music video's picture follows this controller's clock — see [MusicVideoEngine].
     DisposableEffect(controller) {
         MusicVideoEngine.attach(controller)
@@ -2026,6 +2074,23 @@ private fun BitChordApp(
                 // browse id and nothing else. See MainViewModel.openDetail.
                 viewModel.openDetail(request.browseId, title = "")
             }
+            is LinkRequest.CabaretTrack -> {
+                dismissPlayer()
+                navigator.push(AppRoute.CabaretTrack(request.videoId))
+            }
+            is LinkRequest.Watch -> {
+                dismissPlayer()
+                navigator.push(AppRoute.WatchTogether(request.code))
+            }
+            is LinkRequest.CabaretBrowse -> {
+                dismissPlayer()
+                navigator.push(AppRoute.CabaretBrowse(request.id, request.params))
+            }
+            is LinkRequest.PlaylistImport -> {
+                dismissPlayer()
+                navigator.push(AppRoute.CabaretPlaylists(playlist = request.playlist, browserCopy = request.browserCopy, paste = request.paste))
+            }
+            LinkRequest.InvalidCabaret -> Toast.makeText(context, R.string.cabaret_link_invalid, Toast.LENGTH_SHORT).show()
             is LinkRequest.Search -> {
                 val songs = if (!request.play) null else {
                     YtMusicRepository.search(request.query, SearchFilter.SONGS).getOrNull()
@@ -2601,6 +2666,25 @@ private fun BitChordApp(
             },
             queue = player.queue,
             queueIndex = player.queueIndex,
+            neutralBackdrop = if (Cabaret.enabled) Color(0xFF201B24) else null,
+            queueHeaderAction = if (
+                Cabaret.enabled && partyState.supportsSongRequests &&
+                (partyState.you?.isHost == true || partyState.controlsLocked)
+            ) ({
+                androidx.compose.material3.TextButton(onClick = { showCabaretRequests = true }) {
+                    Text(
+                        stringResource(R.string.cabaret_requests),
+                        color = Color.White,
+                    )
+                }
+            }) else null,
+            queueAttribution = if (Cabaret.enabled && partyState.inParty) ({ index, queuedSong ->
+                val sharedIndex = partyQueueIndexOf(partyState.queue, partyState.playback, partyState.playback.track?.videoId)
+                partyState.queue.items.getOrNull(sharedIndex + index - player.queueIndex)
+                    ?.takeIf { sharedIndex >= 0 && it.videoId == queuedSong.videoId }
+                    ?.addedBy?.displayName?.takeIf(String::isNotBlank)
+                    ?.let { context.getString(R.string.cabaret_queue_added_by, it) }
+            }) else null,
             hasPrevious = player.hasPrevious,
             hasNext = player.hasNext,
             repeatMode = player.repeatMode,
@@ -3091,6 +3175,46 @@ private fun BitChordApp(
                                 contentPadding = listPadding,
                                 onEditServer = { editingPartyServer = true },
                             )
+                        } else if (pageRoute is AppRoute.WatchTogether) {
+                            CabaretWatchScreen(pageRoute.code, listPadding) { controller?.pause() }
+                        } else if (pageRoute is AppRoute.CabaretTrack) {
+                            CabaretSharedTrack(pageRoute.videoId, listPadding) { song ->
+                                playRadio(song, QueueSource(sharedLinkLabel, PlaybackSourceType.SHARED_LINK, song.videoId))
+                            }
+                        } else if (pageRoute is AppRoute.CabaretBrowse) {
+                            CabaretBrowsePage(pageRoute.id, pageRoute.params, listPadding) { item ->
+                                val song = shelfSong(item)
+                                val id = item.browseId
+                                when {
+                                    song != null -> playRadio(song, QueueSource(sharedLinkLabel, PlaybackSourceType.SHARED_LINK))
+                                    id != null -> viewModel.openDetail(id, item.title, item.subtitle, item.thumbnailUrl)
+                                }
+                            }
+                        } else if (pageRoute is AppRoute.CabaretPlaylists) {
+                            CabaretPlaylists(
+                                incoming = pageRoute.playlist,
+                                localId = pageRoute.localId,
+                                browserCopy = pageRoute.browserCopy,
+                                showImport = pageRoute.paste,
+                                signedIn = signedIn,
+                                contentPadding = listPadding,
+                                onImport = { navigator.push(AppRoute.CabaretPlaylists(playlist = it)) },
+                                onOpenImport = { navigator.push(AppRoute.CabaretPlaylists(paste = true)) },
+                                onOpenMcp = { navigator.push(AppRoute.CabaretMcp) },
+                                onOpenLocal = { id -> navigator.push(AppRoute.CabaretPlaylists(localId = id)) },
+                                onBackToLocal = { navigator.pop() },
+                                onOpenRemote = { id -> viewModel.openDetail(id, "") },
+                                onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                                onPlay = { songs, index ->
+                                    playFrom(songs, index, QueueSource(pageRoute.playlist?.title ?: sharedLinkLabel, PlaybackSourceType.BROWSE))
+                                },
+                            )
+                        } else if (pageRoute == AppRoute.CabaretMcp) {
+                            CabaretMcp(listPadding) { navigator.push(AppRoute.CabaretPlaylists(paste = true)) }
+                        } else if (pageRoute == AppRoute.CabaretAppearance) {
+                            CabaretAppearance(listPadding)
+                        } else if (pageRoute == AppRoute.CabaretAbout) {
+                            CabaretAbout(listPadding)
                         } else if (pageRoute == AppRoute.Equalizer) {
                             EqualizerScreen(
                                 contentPadding = listPadding,
@@ -3133,6 +3257,10 @@ private fun BitChordApp(
                                 onTranslationLanguage = { showTranslationLanguage = true },
                                 onSources = { navigator.push(AppRoute.Sources) },
                                 onListenTogether = { navigator.push(AppRoute.ListenTogether) },
+                                onCabaretMcp = { navigator.push(AppRoute.CabaretMcp) },
+                                onCabaretAppearance = { navigator.push(AppRoute.CabaretAppearance) },
+                                onCabaretAbout = { navigator.push(AppRoute.CabaretAbout) },
+                                onWatchTogether = { navigator.push(AppRoute.WatchTogether()) },
                                 onWearOs = { navigator.push(AppRoute.WearOs) },
                                 onSpotifyCanvasAuth = { showSpotifyCanvasAuth = true },
                                 onAppLanguage = { showAppLanguage = true },
@@ -3381,7 +3509,29 @@ private fun BitChordApp(
                                 listState = homeListState,
                                 currentSong = player.song,
                                 isPlaying = player.isPlaying,
-                                title = stringResource(R.string.listen_now),
+                                title = stringResource(if (Cabaret.enabled) R.string.cabaret_home else R.string.listen_now),
+                                headerContent = if (Cabaret.enabled) ({
+                                    val featured = (visibleHomeState as? UiState.Success)?.data.orEmpty()
+                                        .asSequence().flatMap { it.items.asSequence() }
+                                        .firstOrNull { it.browseId?.startsWith("VL") == true && it.thumbnailUrl != null }
+                                    CabaretHomeHeader(
+                                        featured = featured,
+                                        onPlay = { item ->
+                                            item.browseId?.let { id ->
+                                                scope.launch {
+                                                    val songs = YtMusicRepository.allSongs(id).getOrNull().orEmpty()
+                                                    if (songs.isNotEmpty()) {
+                                                        playFrom(songs, 0, QueueSource(item.title, PlaybackSourceType.HOME, id))
+                                                    } else viewModel.openDetail(id, item.title, item.subtitle, item.thumbnailUrl)
+                                                }
+                                            }
+                                        },
+                                        onOpen = { item ->
+                                            item.browseId?.let { viewModel.openDetail(it, item.title, item.subtitle, item.thumbnailUrl) }
+                                        },
+                                        onWatch = { navigator.push(AppRoute.WatchTogether()) },
+                                    )
+                                }) else null,
                                 festiveLogo = diwaliFestive,
                                 onFestiveLogoClick = { showDiwali = true },
                                 signedIn = signedIn,
@@ -3695,6 +3845,12 @@ private fun BitChordApp(
                                 pullState = libraryPull,
                                 contentPadding = listPadding,
                                 links = libraryLinks(),
+                                headerContent = if (Cabaret.enabled) ({
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = { navigator.push(AppRoute.CabaretPlaylists()) },
+                                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                                    ) { Text(stringResource(R.string.cabaret_local_playlists)) }
+                                }) else null,
                                 deviceItems = libraryDeviceItems(downloadedReleases) + localPlaylistItems,
                             )
                         }
@@ -3795,6 +3951,13 @@ private fun BitChordApp(
                         AppRoute.AccountScrobbling -> stringResource(R.string.account_scrobbling)
                         AppRoute.Sources -> stringResource(R.string.sources)
                         AppRoute.ListenTogether -> stringResource(R.string.listen_together)
+                        is AppRoute.WatchTogether -> stringResource(R.string.cabaret_watch_together)
+                        is AppRoute.CabaretPlaylists -> stringResource(R.string.cabaret_local_playlists)
+                        is AppRoute.CabaretTrack -> stringResource(R.string.cabaret_song)
+                        is AppRoute.CabaretBrowse -> stringResource(R.string.cabaret_browse)
+                        AppRoute.CabaretMcp -> stringResource(R.string.cabaret_playlist_mcp)
+                        AppRoute.CabaretAppearance -> stringResource(R.string.cabaret_appearance)
+                        AppRoute.CabaretAbout -> stringResource(R.string.cabaret_about)
                         AppRoute.WearOs -> stringResource(R.string.wear_os_page_title)
                         AppRoute.Equalizer -> stringResource(R.string.equalizer)
                         AppRoute.Settings -> stringResource(R.string.settings)
@@ -4079,6 +4242,23 @@ private fun BitChordApp(
                                     }
                                 }
                             }
+                            if (Cabaret.enabled && detail == null) {
+                                val browse = route as? AppRoute.CabaretBrowse
+                                val category = selectedMoodGenre.takeIf { route == null && selectedTab == TAB_EXPLORE }
+                                val id = browse?.id ?: category?.browseId
+                                if (id != null) IconButton(onClick = {
+                                    val key = android.net.Uri.encode(id)
+                                    val params = browse?.params ?: category?.params
+                                    val query = params?.let { "?params=${android.net.Uri.encode(it)}" }.orEmpty()
+                                    shareMusic("/browse/$key$query", "https://music.youtube.com/browse/$key$query")
+                                }) {
+                                    Icon(
+                                        Icons.Rounded.IosShare,
+                                        contentDescription = stringResource(R.string.share),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
                             // Left of the account photo, on an artist page: iOS's
                             // share glyph, sending the artist's channel link — the
                             // one YouTube Music itself shares for an artist.
@@ -4087,14 +4267,8 @@ private fun BitChordApp(
                             ) {
                                 IconButton(
                                     onClick = {
-                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(
-                                                Intent.EXTRA_TEXT,
-                                                "https://music.youtube.com/channel/${detail.browseId}",
-                                            )
-                                        }
-                                        context.startActivity(Intent.createChooser(sendIntent, detail.title))
+                                        val id = android.net.Uri.encode(detail.browseId)
+                                        shareMusic("/artist/$id", "https://music.youtube.com/channel/$id")
                                     },
                                 ) {
                                     Icon(
@@ -4214,7 +4388,7 @@ private fun BitChordApp(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     QueueActionNoticeHost(queueNotice)
-                    player.song?.let { song ->
+                    player.song?.takeUnless { watchingTogether }?.let { song ->
                         MiniPlayer(
                             song = song,
                             isPlaying = player.isPlaying,
@@ -4302,12 +4476,9 @@ private fun BitChordApp(
                 )
             } ?: heldSong
             val share: () -> Unit = {
-                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${song.videoId}")
-                }
-                context.startActivity(Intent.createChooser(sendIntent, song.title))
+                val id = android.net.Uri.encode(song.videoId)
                 songActions = null
+                shareMusic("/song/$id", "https://music.youtube.com/watch?v=$id")
             }
             // Navigating has to take the player down with the sheet, or the
             // page it opens lands behind a still-covering player.
@@ -4609,6 +4780,15 @@ private fun BitChordApp(
                 // drops it for a local file via `isOffline`, this catches
                 // the rest.
                 onShare = share.takeIf { song.videoId.isNotBlank() },
+                songRequested = partyState.songRequests.any {
+                    it.track.videoId == song.videoId && it.requestedBy.memberId == partyState.you?.memberId
+                },
+                onRequestSong = if (
+                    Cabaret.enabled && partyState.supportsSongRequests && partyState.controlsLocked &&
+                    partyState.connection == ListenTogether.Connection.LIVE && Cabaret.isVideoId(song.videoId)
+                ) {
+                    { ListenTogether.requestSong(song.toPartyTrack(0)) }
+                } else null,
                 onCopyLog = if (fromPlayer) {
                     {
                         songActions = null
@@ -5152,20 +5332,21 @@ private fun BitChordApp(
                 // channel link, not a release, and nobody asked for it)
                 // and off anything with no real browse id behind it.
                 onShare = target.browseId
-                    ?.takeIf { remote && (target.type == BrowseType.ALBUM || target.type == BrowseType.PLAYLIST) }
+                    ?.takeIf {
+                        remote && (Cabaret.enabled || target.type == BrowseType.ALBUM || target.type == BrowseType.PLAYLIST)
+                    }
                     ?.let { id ->
                         {
-                            val url = if (target.type == BrowseType.PLAYLIST) {
-                                "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
-                            } else {
-                                "https://music.youtube.com/browse/$id"
+                            val key = android.net.Uri.encode(id)
+                            val (path, youtube) = when (target.type) {
+                                BrowseType.PLAYLIST -> "/playlist/$key" to
+                                    "https://music.youtube.com/playlist?list=${android.net.Uri.encode(id.removePrefix("VL"))}"
+                                BrowseType.ALBUM -> "/album/$key" to "https://music.youtube.com/browse/$key"
+                                BrowseType.ARTIST -> "/artist/$key" to "https://music.youtube.com/channel/$key"
+                                else -> "/browse/$key" to "https://music.youtube.com/browse/$key"
                             }
-                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, url)
-                            }
-                            context.startActivity(Intent.createChooser(sendIntent, target.title))
                             browseActions = null
+                            shareMusic(path, youtube)
                         }
                     },
                 isPinned = pinnableId != null && pinnableId in pinnedPlaylists,

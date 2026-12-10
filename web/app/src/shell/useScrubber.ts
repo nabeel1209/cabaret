@@ -77,8 +77,9 @@ export function useScrubber() {
   const mixLabel = useRef<HTMLSpanElement>(null);
   const pulse = useRef<Pulse>({ cover: 0, depth: 0, phase: 0, locked: false, last: performance.now() });
   const status = usePlayer((s) => s.status);
+  const resumePositionSec = usePlayer((s) => s.resumePositionSec);
   const partyDisablesSeeking = useParty((s) => !!s.code && (!!s.playback.pendingStartBy || controlsLocked(s)));
-  const disabled = status === 'loading' || partyDisablesSeeking;
+  const disabled = status === 'loading' || resumePositionSec !== null || partyDisablesSeeking;
   const deck = usePlayer((s) => s.deck);
   const mixing = usePlayer((s) => s.mixing);
   const seek = usePlayer((s) => s.seek);
@@ -87,15 +88,15 @@ export function useScrubber() {
   useEffect(() => {
     const audio = getAudio();
     const element = bar.current;
-    if (!audio || !element) return;
+    if (!element || (!audio && resumePositionSec === null)) return;
     let frame = 0;
     const draw = () => {
       const loading = status === 'loading';
-      const duration = loading ? usePlayer.getState().nowPlaying?.durationSec ?? 0 : audio.duration;
+      const duration = loading || resumePositionSec !== null ? usePlayer.getState().nowPlaying?.durationSec ?? 0 : audio?.duration ?? 0;
       // during a loop mix the element is paused under the decks: the mix's own playhead
       const head = getPlayhead();
-      const paused = head?.paused ?? audio.paused;
-      const position = loading ? 0 : head?.sec ?? audio.currentTime;
+      const paused = head?.paused ?? true;
+      const position = loading ? 0 : head?.sec ?? 0;
       const time = !loading && dragging !== null && Number.isFinite(duration) ? dragging * duration : position;
       const base = Math.min(1, Math.max(0, duration > 0 ? time / duration : 0));
       const beat = dragging === null ? getMixBeat() : null;
@@ -112,12 +113,12 @@ export function useScrubber() {
     };
     draw();
     const onSeeked = () => draw();
-    audio.addEventListener('seeked', onSeeked);
+    audio?.addEventListener('seeked', onSeeked);
     return () => {
       cancelAnimationFrame(frame);
-      audio.removeEventListener('seeked', onSeeked);
+      audio?.removeEventListener('seeked', onSeeked);
     };
-  }, [status, deck, dragging, mixing]);
+  }, [status, deck, dragging, mixing, resumePositionSec]);
 
   const fractionAt = (event: React.PointerEvent<HTMLElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();

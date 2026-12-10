@@ -149,10 +149,14 @@ class DiscordRPC(
         context.getString(R.string.app_name).removeSuffix(" Dev")
 
     companion object {
-        const val PROJECT_URL = "https://github.com/kushagrasinghx/BitChord"
+        val PROJECT_URL: String
+            get() = if (com.music.bitchord.data.cabaret.Cabaret.enabled) {
+                com.music.bitchord.data.cabaret.Cabaret.origin
+            } else "https://github.com/kushagrasinghx/BitChord"
 
         const val DEFAULT_BUTTON_1 = "Listen on YouTube Music"
-        const val DEFAULT_BUTTON_2 = "Visit BitChord"
+        val DEFAULT_BUTTON_2: String
+            get() = if (com.music.bitchord.data.cabaret.Cabaret.enabled) "Visit Cabaret" else "Visit BitChord"
 
         /** Discord draws the sleeve at roughly 96dp; 480px covers it on any density. */
         private const val ART_PX = 480

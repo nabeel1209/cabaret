@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: check-${{ github.workflow }}-${{ github.ref }}
@@ -42,17 +43,27 @@ jobs:
 
       - run: chmod +x gradlew
 
-      - name: Tests
-        run: ./gradlew testDevDebugUnitTest
+      - name: Install Android Platform 37.0
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" > /dev/null
 
-      - name: Build the dev APK
-        run: ./gradlew assembleDevDebug
+      - name: Tests
+        run: ./gradlew :app:testDevDebugUnitTest :app:testCabaretDebugUnitTest
+
+      - name: Build the debug APKs
+        run: ./gradlew assembleDevDebug :app:assembleCabaretDebug
 
       - name: Upload the dev APK
         uses: actions/upload-artifact@v4
         with:
           name: bitchord-dev-debug
           path: app/build/outputs/apk/dev/debug/*.apk
+
+      - name: Upload the Cabaret APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: cabaret-android-debug
+          path: app/build/outputs/apk/cabaret/debug/*universal*.apk
+          if-no-files-found: error
 
       - name: Upload test reports
         if: failure()

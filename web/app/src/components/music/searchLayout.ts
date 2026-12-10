@@ -1,7 +1,7 @@
 export const categorySection = 'pt-3';
 export const categoryHeading = 'mx-(--body-gutter) type-title-2-emphasized';
 export const categoryGrid = 'mx-(--body-gutter) mt-3 mb-8 grid grid-cols-4 gap-5 max-lg:grid-cols-3 max-[607px]:grid-cols-2 max-[607px]:gap-2.5';
-export const searchBar = 'sticky top-0 z-[calc(var(--z-default)+5)] flex justify-center px-(--body-gutter) py-3 before:absolute before:inset-0 before:-z-1 before:bg-header-material before:[backdrop-filter:saturate(180%)_blur(20px)]';
+export const searchBar = 'sticky top-0 z-[calc(var(--z-default)+5)] mx-(--body-gutter) max-w-lg pt-1 pb-4';
 export const searchFilterRow = 'mx-(--body-gutter) mb-6 flex flex-wrap gap-2';
 
 export const filters = [
@@ -27,4 +27,3 @@ export const top =
 export const topMenu =
   'absolute right-2 bottom-2 z-3 grid size-7 place-items-center rounded-full text-key opacity-0 transition-opacity duration-100 ease-in group-hover/top:opacity-100 focus-visible:opacity-100 hover:bg-quinary data-open:opacity-100';
 export const topText = 'flex min-w-0 flex-col gap-0.5';
-

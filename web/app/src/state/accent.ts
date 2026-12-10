@@ -1,6 +1,6 @@
 type Rgb = readonly [number, number, number];
 
-export const DEFAULT_ACCENT = '#2449b5';
+export const DEFAULT_ACCENT = '#2c1b37';
 
 export function normalizeAccent(value: string | null): string | null {
   return value && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : null;

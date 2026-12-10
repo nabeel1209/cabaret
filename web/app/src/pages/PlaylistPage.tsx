@@ -59,6 +59,7 @@ export default function PlaylistPage() {
     <>
       <DetailHeader
         info={header}
+        shareTarget={{ kind: 'playlist', id, title: header.title }}
         canPlay={tracks.length > 0}
         onPlay={() => playList(tracks, 0, context)}
         onShuffle={() => shuffleList(tracks, context)}

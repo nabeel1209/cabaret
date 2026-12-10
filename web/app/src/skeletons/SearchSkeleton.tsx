@@ -55,7 +55,7 @@ export function SearchSkeleton() {
     <>
       <PageHeader title="Search" />
       <div className={searchBar} aria-hidden="true">
-        <SkeletonBlock width="100%" height="var(--control-height)" radius={10} />
+        <SkeletonBlock width="100%" height="var(--music-search-height)" radius="var(--radius-pill)" />
       </div>
       {params.get('q') ? <ResultsSkeleton /> : <CategorySkeleton />}
     </>

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { defineConfig } from 'wxt';
 import { LYRIC_ORIGINS, patternOf } from './lib/lyricHosts';
-import { matchPatternsFor, SITE_ORIGINS } from './site.config';
+import { matchPatternsFor, PRODUCTION_ORIGIN, SITE_ORIGINS } from './site.config';
 
 /** BITCHORD_STORE_BUILD=1 for a Chrome Web Store upload. */
 const STORE_BUILD = process.env.BITCHORD_STORE_BUILD === '1';
@@ -22,12 +22,13 @@ export default defineConfig({
     define: {
       // Checked against every sender at runtime (entrypoints/background.ts).
       __SITE_ORIGINS__: JSON.stringify(SITE_ORIGINS),
+      __CABARET_SITE_URL__: JSON.stringify(SITE_ORIGINS[0] ?? PRODUCTION_ORIGIN),
       __DISCORD_PRESENCE__: JSON.stringify(DISCORD_PRESENCE),
     },
   }),
   manifest: ({ browser }) => ({
-    name: 'BitChord',
-    description: 'Connects the BitChord web player to YouTube Music, Spotify and Discord.',
+    name: 'Cabaret Extension',
+    description: 'Connects the Cabaret web player to YouTube Music, Spotify and Discord.',
     homepage_url: SITE_ORIGINS[0],
     // `cookies` reads the YouTube session for signed-in requests (phase 5);
     // the cookies themselves never leave the extension (lib/ytAuth.ts).

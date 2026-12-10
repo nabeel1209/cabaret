@@ -12,8 +12,7 @@ import { TrackMenu } from './TrackMenu';
 type Option = { kind: 'query'; text: string; typed: string; rest: string } | { kind: 'item'; item: MusicItem };
 
 /**
- * The centred search field and its suggestions (report §6): a pill field, and
- * a glass dropdown of completions, then artist, album and song suggestions.
+ * A pill field with a dropdown of completions, then artist, album and song suggestions.
  * Arrow keys move through it; Enter picks; Escape closes.
  */
 export function SearchField({ initial, onSearch }: { initial: string; onSearch: (query: string) => void }) {
@@ -65,26 +64,28 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
   return (
     <div className="relative w-full">
       <form
-        className="relative flex items-center"
+        className="relative"
         role="search"
         onSubmit={(e) => {
           e.preventDefault();
           pick(active >= 0 ? options[active] : undefined);
         }}
       >
-        <Search size={15} strokeWidth={2.4} className="pointer-events-none absolute left-3 text-secondary" aria-hidden="true" />
+        <Search size={18} className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-secondary" aria-hidden="true" />
         <input
           ref={input}
-          className="text-field w-full pr-9 pl-9 type-body-reduced placeholder:text-tertiary [&::-webkit-search-cancel-button]:hidden"
+          className="music-search-input"
+          data-filled={value.length > 0 || undefined}
           type="search"
           value={value}
-          placeholder="Artists, Songs, Lyrics, and More"
-          aria-label="Search"
+          placeholder="Songs, artists, or lyrics"
+          aria-label="Search music"
           role="combobox"
           aria-expanded={showList}
-          aria-controls={listId}
-          aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
+          aria-controls={showList ? listId : undefined}
+          aria-activedescendant={showList && options[active] ? `${listId}-${active}` : undefined}
           autoComplete="off"
+          enterKeyHint="search"
           spellCheck={false}
           onChange={(e) => {
             setValue(e.target.value);
@@ -101,30 +102,33 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
               e.preventDefault();
               setActive((i) => Math.max(i - 1, -1));
             } else if (e.key === 'Escape') {
+              if (showList) e.preventDefault();
               setOpen(false);
+              setActive(-1);
             }
           }}
         />
         {value && (
           <button
             type="button"
-            className="absolute right-[9px] grid size-4 place-items-center rounded-full bg-tertiary text-page"
-            aria-label="Clear"
+            className="music-search-clear absolute top-0.5 right-0.5 grid size-11 place-items-center rounded-full text-secondary"
+            aria-label="Clear search"
             onClick={() => {
               setValue('');
+              setActive(-1);
               input.current?.focus();
             }}
           >
-            <X size={12} strokeWidth={3} />
+            <X size={16} aria-hidden="true" />
           </button>
         )}
       </form>
       {showList && (
-        // The dropdown: 302px of glass, 3px under the field.
         <ul
           id={listId}
-          className="absolute top-[calc(100%+3px)] left-0 z-(--z-contextual-menus) max-h-[min(700px,70vh)] w-[302px] overflow-y-auto rounded-[9px] border border-[#00000033] bg-thick-material py-1.5 shadow-[inset_0_0_0_1px_#ffffff33,0_8px_40px_#0000008c] [backdrop-filter:blur(60px)_saturate(2.2)]"
+          className="absolute inset-x-0 top-[calc(100%+8px)] z-(--z-contextual-menus) max-h-[min(700px,70vh)] overflow-y-auto rounded-artwork-md border border-search-border bg-thick-material py-1.5 shadow-(--glass-lift) backdrop-blur-xl"
           role="listbox"
+          aria-label="Search suggestions"
         >
           {options.map((option, i) => (
             <SuggestionRow

@@ -1,4 +1,4 @@
-import { ChevronRight, Users } from 'lucide-react';
+import { ChevronRight, ListMusic, Users } from 'lucide-react';
 import { lazy, Suspense, useState, type ComponentType, type ReactNode } from 'react';
 import { MdOutlineExtension } from 'react-icons/md';
 import { SiApplemusic, SiDiscord, SiSpotify, SiYoutubemusic } from 'react-icons/si';
@@ -10,6 +10,7 @@ import { useYtAuth } from '@/extension/useYtAuth';
 import { useParty } from '@/party/useParty';
 import { useHistorySettings } from '@/playback/historyReporting';
 import { Select } from '@/components/Select';
+import { config } from '@/config';
 import { AUTOMIX_BARS } from '@/playback/automix/choices';
 import { useAppearance } from '@/state/appearance';
 import { CROSSFADE_CHOICES, usePlayer } from '@/state/player';
@@ -84,6 +85,18 @@ export default function SettingsPage() {
   return (
     <div>
       <PageHeader title="Settings" />
+      <section className={settingsUi.body} aria-labelledby="about-cabaret">
+        <h2 id="about-cabaret" className={settingsUi.sectionHeader}>About Cabaret</h2>
+        <div className={settingsUi.group}>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-(--panel-padding) py-2.5 type-body-reduced">
+            <p>
+              Cabaret is an independent fork of{' '}
+              <a className="text-key underline" href="https://github.com/kushagrasinghx/BitChord">BitChord</a>.
+            </p>
+            <a className="text-key underline" href={config.sourceCodeUrl}>Source code</a>
+          </div>
+        </div>
+      </section>
       <div className="settings-columns mx-(--body-gutter)">
         <div className="min-w-0">
           <h2 className={settingsUi.sectionHeader}>Appearance</h2>
@@ -117,20 +130,21 @@ export default function SettingsPage() {
               {present ? <SpotifyIntegration /> : <span className={settingsUi.value}>Needs the extension</span>}
             </div>
             <LinkRow to="/spotify/import" icon={<Glyph Icon={SiSpotify} color="#1ed760" />} title="Import from Spotify" />
+            <LinkRow to="/settings/mcp" icon={<Glyph Icon={ListMusic} color="#636366" />} title="Playlist MCP" value="Set up" />
             {present && discord.state === 'ready' && discord.discord.available && (
               <LinkRow to="/settings/discord" icon={<Glyph Icon={SiDiscord} color="#5865f2" />} title="Discord" value={discordText} />
             )}
             <LinkRow
               to="/extension"
               icon={<Glyph Icon={MdOutlineExtension} color="#636366" />}
-              title="BitChord Extension"
+              title="Cabaret Extension"
               value={present ? `v${extension.extension.info.version}` : 'Not installed'}
             />
             <Toggle
               label="Share Listening Activity to YouTube"
               detail={
                 present && !extension.extension.info.capabilities.includes('yt.stats')
-                  ? 'Update the BitChord extension to share: this version can’t send plays to YouTube.'
+                  ? 'Update the Cabaret extension to share: this version can’t send plays to YouTube.'
                   : 'Songs you play here go to your YouTube Music history and shape its recommendations.'
               }
               checked={shareHistory}

@@ -4,6 +4,9 @@ import android.app.SearchManager
 import android.content.Intent
 import android.net.Uri
 import android.provider.MediaStore
+import com.music.bitchord.data.cabaret.Cabaret
+import com.music.bitchord.data.cabaret.CabaretPlaylist
+import com.music.bitchord.data.cabaret.CabaretPlaylistLinks
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,6 +15,16 @@ import kotlinx.coroutines.flow.asStateFlow
 sealed interface LinkRequest {
     /** A song, by video id — `watch?v=`, a `youtu.be` short link, a Short. */
     data class Track(val videoId: String) : LinkRequest
+
+    data class CabaretTrack(val videoId: String) : LinkRequest
+    data class CabaretBrowse(val id: String, val params: String?) : LinkRequest
+    data class Watch(val code: String?) : LinkRequest
+    data class PlaylistImport(
+        val playlist: CabaretPlaylist? = null,
+        val browserCopy: Boolean = false,
+        val paste: Boolean = false,
+    ) : LinkRequest
+    data object InvalidCabaret : LinkRequest
 
     /** An album, playlist or artist page, by browse id. */
     data class Page(val browseId: String) : LinkRequest
@@ -117,6 +130,8 @@ object MusicLink {
      * as through the browser.
      */
     fun parse(uri: Uri): LinkRequest? {
+        if (Cabaret.enabled && Cabaret.isAppLink(uri)) return parseCabaret(uri)
+
         val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
         val segments = uri.pathSegments.orEmpty()
         if (host == "youtu.be") {
@@ -147,6 +162,41 @@ object MusicLink {
             else -> list.takeIf { it.isNotEmpty() }?.let { playlist(it) }
         }
     }
+
+    private fun parseCabaret(uri: Uri): LinkRequest? {
+        val segments = uri.pathSegments
+        val id = segments.getOrNull(1)?.takeIf { it.length <= 256 && CABARET_ID.matches(it) }
+        return when (segments.firstOrNull()) {
+            "song" -> if (segments.size == 2 && id != null && Cabaret.isVideoId(id)) {
+                LinkRequest.CabaretTrack(id)
+            } else LinkRequest.InvalidCabaret
+            "album", "artist", "playlist" -> if (segments.size == 2 && id != null) {
+                LinkRequest.Page(if (segments[0] == "playlist" && !id.startsWith("VL")) "VL$id" else id)
+            } else LinkRequest.InvalidCabaret
+            "browse" -> if (segments.size == 2 && id != null) {
+                LinkRequest.CabaretBrowse(id, uri.getQueryParameter("params")?.takeIf { it.length <= 2048 })
+            } else LinkRequest.InvalidCabaret
+            "watch-together" -> when {
+                segments.size == 1 -> LinkRequest.Watch(null)
+                segments.size == 2 && id != null && Cabaret.watchCode(id) != null -> LinkRequest.Watch(id)
+                else -> LinkRequest.InvalidCabaret
+            }
+            "playlists" -> if (uri.path == "/playlists/local") {
+                val fragment = uri.fragment
+                when {
+                    fragment != null -> CabaretPlaylistLinks.decode(fragment)?.let { LinkRequest.PlaylistImport(it) }
+                        ?: LinkRequest.InvalidCabaret
+                    else -> LinkRequest.PlaylistImport(
+                        browserCopy = uri.getQueryParameter("saved") != null,
+                        paste = uri.getQueryParameter("import") == "1",
+                    )
+                }
+            } else null
+            else -> null
+        }
+    }
+
+    private val CABARET_ID = Regex("[A-Za-z0-9_.:-]+")
 
     private fun track(videoId: String): LinkRequest.Track? =
         videoId.trim().takeIf { it.isNotEmpty() }?.let(LinkRequest::Track)

@@ -200,6 +200,10 @@ fun SettingsScreen(
     onTranslationLanguage: () -> Unit,
     onSources: () -> Unit,
     onListenTogether: () -> Unit,
+    onCabaretMcp: () -> Unit = {},
+    onCabaretAppearance: () -> Unit = {},
+    onCabaretAbout: () -> Unit = {},
+    onWatchTogether: () -> Unit = {},
     onWearOs: () -> Unit,
     onSpotifyCanvasAuth: () -> Unit,
     onAppLanguage: () -> Unit,
@@ -496,6 +500,21 @@ fun SettingsScreen(
                         badge = party.members.size.takeIf { party.inParty && it > 1 }?.toString(),
                         onClick = onListenTogether,
                     )
+                }
+            }
+
+            if (com.music.bitchord.data.cabaret.Cabaret.enabled) {
+                SearchableSettingsGroup(search) {
+                    val entries = listOf(
+                        Triple(R.string.cabaret_watch_together, SfIcons.Groups, onWatchTogether),
+                        Triple(R.string.cabaret_playlist_mcp, SfIcons.MusicNote, onCabaretMcp),
+                        Triple(R.string.cabaret_appearance, SfIcons.Extension, onCabaretAppearance),
+                        Triple(R.string.cabaret_about, SfIcons.Info, onCabaretAbout),
+                    )
+                    for ((label, icon, action) in entries) {
+                        val title = stringResource(label)
+                        row(title, "Cabaret") { SettingsRow(icon = icon, title = title, onClick = action) }
+                    }
                 }
             }
 

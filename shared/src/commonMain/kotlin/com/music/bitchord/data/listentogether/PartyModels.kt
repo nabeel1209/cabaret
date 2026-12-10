@@ -34,6 +34,21 @@ data class PartyTrack(
     val fromAutoplay: Boolean = false,
     /** Server-assigned ID echoed when retaining an existing row in a replacement queue. */
     val queueEntryId: Long? = null,
+    val addedBy: PartyContributor? = null,
+)
+
+@Serializable
+data class PartyContributor(
+    val memberId: String,
+    val displayName: String = "",
+    val avatarUrl: String? = null,
+)
+
+@Serializable
+data class PartySongRequest(
+    val id: Long,
+    val track: PartyTrack,
+    val requestedBy: PartyContributor,
 )
 
 /** One signed-in device in the party, as every other device sees it. */
@@ -128,6 +143,7 @@ data class PartySnapshot(
     val playback: PartyPlayback = PartyPlayback(),
     val queue: PartyQueue = PartyQueue(),
     val serverMs: Long = 0,
+    val songRequests: List<PartySongRequest> = emptyList(),
 )
 
 /**

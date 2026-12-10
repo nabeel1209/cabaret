@@ -61,15 +61,15 @@ function PlayPlatter({ item, onPlay }: { item: MusicItem; onPlay?: (() => void) 
 }
 
 /** The artwork with its hover scrim, linking to the item or playing it. */
-function LockupArtwork({ item, width, aspect, sourceAspect, menu, onPlay }: {
+function LockupArtwork({ item, width, aspect, sourceAspect, menu, onPlay, href = hrefFor(item) }: {
   item: MusicItem;
   width: number;
   aspect: number;
   sourceAspect?: number;
   menu: ReturnType<typeof useMenuTrigger>;
   onPlay?: () => void;
+  href?: string | null;
 }) {
-  const href = hrefFor(item);
   return (
     <div className="group/art relative rounded-artwork-md">
       <Artwork
@@ -101,12 +101,13 @@ function LockupArtwork({ item, width, aspect, sourceAspect, menu, onPlay }: {
 }
 
 /** Square lockup (report §2): artwork, hover scrim with play platter, title and subtitle. */
-export function SquareLockup({ item, width = 220, aspect = 1, onPlay }: { item: MusicItem; width?: number; aspect?: number; onPlay?: () => void }) {
-  const href = hrefFor(item);
+export function SquareLockup({ item, width = 220, aspect = 1, onPlay, href = hrefFor(item) }: {
+  item: MusicItem; width?: number; aspect?: number; onPlay?: () => void; href?: string | null;
+}) {
   const menu = useMenuTrigger();
   return (
     <div className={lockup} onContextMenu={isPlayable(item) ? menu.onContextMenu : undefined}>
-      <LockupArtwork item={item} width={width} aspect={aspect} sourceAspect={1} menu={menu} onPlay={onPlay} />
+      <LockupArtwork item={item} width={width} aspect={aspect} sourceAspect={1} menu={menu} onPlay={onPlay} href={href} />
       <div className={caption}>
         <div className={title}>
           {href ? (

@@ -1,5 +1,6 @@
-import { ArrowUpRight, ListMusic, PanelLeftClose, PanelLeftOpen, Settings, Users } from 'lucide-react';
+import { ArrowUpRight, ListMusic, MonitorPlay, PanelLeftClose, PanelLeftOpen, Settings, Users } from 'lucide-react';
 import { useRef } from 'react';
+import { moodPlaylistPath } from '@bitchord/shared/mood-playlist';
 import { MdOutlineExtension } from 'react-icons/md';
 import { PrefetchLink, PrefetchNavLink } from '@/components/PrefetchLink';
 import { Tooltip } from '@/components/Tooltip';
@@ -25,6 +26,7 @@ import { useSpotifyPlaylists } from '@/data/spotify/queries';
 import { useExtensionUpdate } from '@/extension/useExtensionUpdate';
 import { useSpotifySignedIn } from '@/extension/useSpotifyAuth';
 import { useUi } from '@/state/ui';
+import { WATCH_PATH } from '@/watch/room';
 import { AccountButton } from './AccountButton';
 
 interface NavItem {
@@ -37,6 +39,8 @@ const PRIMARY: NavItem[] = [
   { to: '/search', label: 'Search', Icon: SearchIcon },
   { to: '/home', label: 'Home', Icon: HomeIcon },
   { to: '/new', label: 'New', Icon: NewIcon },
+  { to: moodPlaylistPath, label: 'Local Playlists', Icon: AllPlaylistsIcon },
+  { to: WATCH_PATH, label: 'Watch Together', Icon: MonitorPlay },
 ];
 
 const PRIMARY_WITH_PARTY: NavItem[] = [
@@ -192,10 +196,10 @@ export function Sidebar() {
         aria-label="Main"
       >
         <div className="flex h-13 shrink-0 items-center justify-between gap-2 px-3 sidebar-collapsed:justify-center sidebar-collapsed:px-2">
-          <PrefetchLink to="/home" className="inline-flex min-w-0 items-center gap-2 rounded-[6px] ps-2 focus-visible:bg-quinary sidebar-collapsed:hidden" aria-label="BitChord, Home" data-tooltip="BitChord Home" onClick={close}>
+          <PrefetchLink to="/home" className="inline-flex min-w-0 items-center gap-2 rounded-[6px] ps-2 focus-visible:bg-quinary sidebar-collapsed:hidden" aria-label="Cabaret, Home" data-tooltip="Cabaret Home" onClick={close}>
             {/* White on dark, as Apple's own wordmark; it follows the label colour so it stays visible in light. */}
-            <LogoMark size={24} className="text-primary" />
-            <span className="truncate type-[700_18px/22px] tracking-[-0.01em]">BitChord</span>
+            <LogoMark size={24} />
+            <span className="truncate type-[700_18px/22px] tracking-[-0.01em]">Cabaret</span>
           </PrefetchLink>
           <button
             type="button"
@@ -226,13 +230,13 @@ export function Sidebar() {
             to="/extension"
             className={`${item} relative`}
             onClick={close}
-            data-tooltip={update.state === 'available' ? `BitChord Extension · Version ${update.latest.version} is available` : 'BitChord Extension'}
+            data-tooltip={update.state === 'available' ? `Cabaret Extension · Version ${update.latest.version} is available` : 'Cabaret Extension'}
           >
             {/* Chrome's own toolbar glyph for extensions (Material "extension"). */}
             <span className={icon}>
               <MdOutlineExtension size={18} />
             </span>
-            <span className={navLabel}>BitChord Extension</span>
+            <span className={navLabel}>Cabaret Extension</span>
             {update.state === 'available' && (
               <>
                 <span className="ml-auto rounded-[10px] bg-key px-[7px] py-0.5 type-subhead-emphasized text-on-accent sidebar-collapsed:sr-only">
@@ -244,8 +248,8 @@ export function Sidebar() {
           </PrefetchNavLink>
           <AccountButton />
           <div className="flex items-center justify-between sidebar-collapsed:flex-col sidebar-collapsed:gap-1">
-            <a className="inline-flex items-center gap-1 ps-1 type-callout text-primary hover:underline focus-visible:underline sidebar-collapsed:grid sidebar-collapsed:size-9 sidebar-collapsed:place-items-center sidebar-collapsed:rounded-nav sidebar-collapsed:ps-0 sidebar-collapsed:hover:bg-quinary sidebar-collapsed:focus-visible:bg-quinary" href={config.androidAppUrl} target="_blank" rel="noreferrer" data-tooltip="Get the Android app">
-              <span className="sidebar-collapsed:sr-only">Get the Android app</span>
+            <a className="inline-flex items-center gap-1 ps-1 type-callout text-primary hover:underline focus-visible:underline sidebar-collapsed:grid sidebar-collapsed:size-9 sidebar-collapsed:place-items-center sidebar-collapsed:rounded-nav sidebar-collapsed:ps-0 sidebar-collapsed:hover:bg-quinary sidebar-collapsed:focus-visible:bg-quinary" href={config.androidAppUrl} target="_blank" rel="noreferrer" data-tooltip="Android app">
+              <span className="sidebar-collapsed:sr-only">Android app</span>
               <ArrowUpRight size={14} strokeWidth={2} />
             </a>
             <PrefetchNavLink to="/settings" className="grid size-7 place-items-center rounded-nav text-secondary hover:bg-quinary hover:text-primary focus-visible:bg-quinary aria-[current=page]:bg-quinary aria-[current=page]:text-primary sidebar-collapsed:size-9" aria-label="Settings" data-tooltip="Settings" onClick={close}>

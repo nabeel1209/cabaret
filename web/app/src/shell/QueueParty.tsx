@@ -9,6 +9,7 @@ import { DEFAULT_SERVER, messageOf, previewParty, useParty, usePartySettings } f
 import { PartyAvatar } from '@/party/PartyAvatar';
 import { PartyInviteControls } from '@/party/PartyInviteControls';
 import { DEFAULT_PARTY_SIZE, PartySizeSelect } from '@/party/PartySizeSelect';
+import { PartySongRequests } from '@/party/PartySongRequests';
 import { usePartyMembership } from '@/party/useParty';
 import { usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
@@ -32,19 +33,24 @@ export function QueueParty() {
   const error = membership.error ? messageOf(membership.error) : sessionError;
 
   return (
-    <section aria-label="Listen Together" className="mx-(--panel-padding) mb-2.5 flex flex-none flex-col gap-2 rounded-artwork-md border border-search-border bg-thin-material px-3 py-2">
+    <section aria-label="Listen Together" className="mx-(--panel-padding) mb-2.5 flex flex-none flex-col gap-2 rounded-artwork-md border border-search-border bg-thin-material px-3 py-2.5">
       <div className="flex items-center justify-between gap-2">
         <h4 className="m-0 type-title-3-emphasized">Listen Together</h4>
-        <PrefetchLink
-          to="/settings/listen-together"
-          className={neutralIconAction}
-          aria-label="Listen Together settings"
-          data-tooltip="Listen Together settings"
-        >
-          <Settings size={16} aria-hidden="true" />
-        </PrefetchLink>
+        <div className="flex shrink-0 items-center">
+          <PrefetchLink
+            to="/settings/listen-together"
+            className={neutralIconAction}
+            aria-label="Listen Together settings"
+            data-tooltip="Listen Together settings"
+          >
+            <Settings size={16} aria-hidden="true" />
+          </PrefetchLink>
+          {code && <button type="button" className={`${iconAction} text-secondary hover:text-destructive`} aria-label="Leave party" data-tooltip="Leave party" disabled={membership.busy} onClick={() => membership.submit({ type: 'leave' })}>
+            <LogOut size={16} aria-hidden="true" />
+          </button>}
+        </div>
       </div>
-      {code ? <QueuePartyRoom key={code} code={code} membership={membership} /> : <QueuePartyLanding membership={membership} />}
+      {code ? <QueuePartyRoom key={code} code={code} /> : <QueuePartyLanding membership={membership} />}
       {membership.busy && <p role="status" className={detail}>Updating party…</p>}
       {error && <p role="alert" className="type-callout text-red">{error}</p>}
     </section>
@@ -85,7 +91,7 @@ function QueuePartyLanding({ membership }: { membership: Membership }) {
       )}
       {!signedIn && <p className={detail}>
         {extension.state === 'missing' ? (
-          <><PrefetchLink to="/extension" onClick={closeQueue} className="text-key hover:underline">Install BitChord Extension</PrefetchLink> to sign in to YouTube Music.</>
+          <><PrefetchLink to="/extension" onClick={closeQueue} className="text-key hover:underline">Install Cabaret Extension</PrefetchLink> to sign in to YouTube Music.</>
         ) : 'Sign in to YouTube Music to start or join a party.'}
       </p>}
       {!server && <p className={detail}>Choose a party server in Listen Together settings.</p>}
@@ -132,20 +138,13 @@ function QueuePartyLanding({ membership }: { membership: Membership }) {
   );
 }
 
-function QueuePartyRoom({ code, membership }: { code: string; membership: Membership }) {
+function QueuePartyRoom({ code }: { code: string }) {
   const members = useParty((s) => s.members);
   const maxMembers = useParty((s) => s.maxMembers);
   const you = useParty((s) => s.you?.memberId);
   return (
     <>
-      <PartyInviteControls
-        code={code}
-        action={(
-          <button type="button" className={`${iconAction} text-destructive`} aria-label="Leave party" data-tooltip="Leave party" disabled={membership.busy} onClick={() => membership.submit({ type: 'leave' })}>
-            <LogOut size={16} aria-hidden="true" />
-          </button>
-        )}
-      />
+      <PartyInviteControls code={code} />
       {members.length > 0 && (
         <ul aria-label={`Members · ${members.length}/${maxMembers}`} role="list" className="flex flex-wrap items-center gap-1.5">
           {members.map((member) => {
@@ -155,14 +154,15 @@ function QueuePartyRoom({ code, membership }: { code: string; membership: Member
               !member.connected && 'Away',
             ].filter(Boolean).join(' · ');
             return (
-              <li key={member.memberId} data-tooltip={label} tabIndex={0} className="grid size-7 shrink-0 place-items-center rounded-full border border-search-border">
-                <PartyAvatar name={member.displayName} url={member.avatarUrl} size={24} />
+              <li key={member.memberId} data-tooltip={label} tabIndex={0} className="grid size-6 shrink-0 place-items-center rounded-full border border-search-border">
+                <PartyAvatar name={member.displayName} url={member.avatarUrl} size={20} />
                 <span className="sr-only">{label}</span>
               </li>
             );
           })}
         </ul>
       )}
+      <PartySongRequests sidebar />
     </>
   );
 }

@@ -2,6 +2,7 @@ package com.music.bitchord.ui.navigation
 
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateListOf
+import com.music.bitchord.data.cabaret.CabaretPlaylist
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.ui.screens.SettingsCategory
 import com.music.bitchord.ui.screens.SettingsChoiceKind
@@ -20,6 +21,18 @@ sealed interface AppRoute {
     data object AccountScrobbling : AppRoute
     data object Sources : AppRoute
     data object ListenTogether : AppRoute
+    data class WatchTogether(val code: String? = null) : AppRoute
+    data class CabaretTrack(val videoId: String) : AppRoute
+    data class CabaretBrowse(val id: String, val params: String?) : AppRoute
+    data class CabaretPlaylists(
+        val playlist: CabaretPlaylist? = null,
+        val localId: String? = null,
+        val browserCopy: Boolean = false,
+        val paste: Boolean = false,
+    ) : AppRoute
+    data object CabaretMcp : AppRoute
+    data object CabaretAppearance : AppRoute
+    data object CabaretAbout : AppRoute
     data object WearOs : AppRoute
     data object Equalizer : AppRoute
     data object Replay : AppRoute

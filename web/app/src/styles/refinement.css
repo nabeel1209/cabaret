@@ -65,6 +65,14 @@
 .compact-action { min-height: var(--compact-control-height); padding-inline: 10px; }
 :is(.primary-action, .secondary-action, .compact-action):disabled { opacity: .44; }
 
+.secondary-action.page-back-overlay {
+  --control-fill: rgb(0 0 0 / .72);
+  --control-active: rgb(0 0 0 / .86);
+  color: #fff;
+}
+
+.secondary-action.page-back-overlay:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
+
 .lyrics-toolbar-button {
   display: inline-flex;
   min-width: 44px;
@@ -111,6 +119,36 @@
   border-radius: 10px;
   background: var(--field-fill);
   padding-inline: 12px;
+  color: var(--systemPrimary);
+}
+
+.music-search-input {
+  width: 100%;
+  height: var(--music-search-height);
+  border: 1px solid color-mix(in srgb, var(--systemSecondary) 42%, transparent);
+  border-radius: var(--radius-pill);
+  background: var(--field-fill);
+  padding-inline: 44px 16px;
+  color: var(--systemPrimary);
+  font-size: 1rem;
+}
+
+.music-search-input[data-filled] {
+  padding-inline-end: 48px;
+}
+
+.music-search-input::placeholder { color: var(--systemSecondary); }
+.music-search-input::-webkit-search-cancel-button { display: none; }
+.music-search-input:focus { border-color: var(--keyColor); }
+
+.music-search-clear {
+  outline-offset: -4px;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.music-search-clear:hover,
+.music-search-clear:active {
+  background: var(--systemQuinary);
   color: var(--systemPrimary);
 }
 
@@ -224,12 +262,6 @@
   --keyColor: #fff;
   --control-fill: rgb(255 255 255 / .16);
   --control-active: rgb(255 255 255 / .25);
-}
-
-:root:not([data-custom-accent]) .home-feature-copy {
-  --keyColorBG: #a7c5ff;
-  --keyColor-rollover: #c1d5ff;
-  --on-accent: #101f3b;
 }
 
 .home-feature-copy h2 { font-size: clamp(22px, 2vw, 28px); }

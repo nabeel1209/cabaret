@@ -103,6 +103,7 @@ android {
         // the updater installs the TV app here, never the phone app. See
         // AppUpdateChecker.apkAssetUrl.
         buildConfigField("String", "UPDATE_APK_PREFIX", "\"BitChordTV-\"")
+        buildConfigField("String", "UPDATE_REPOSITORY", "\"kushagrasinghx/BitChord\"")
     }
 
     splits {

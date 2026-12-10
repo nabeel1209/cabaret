@@ -38,6 +38,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -172,6 +173,9 @@ object ListenTogether {
         val maxMembers: Int = 5,
         /** @see controlsLocked */
         val hostOnlyControl: Boolean = false,
+        val supportsSongRequests: Boolean = false,
+        val songRequests: List<PartySongRequest> = emptyList(),
+        val songRequestResult: Pair<String, Boolean>? = null,
         val playback: PartyPlayback = PartyPlayback(),
         /**
          * Held separately from [playback] because it arrives separately: the
@@ -1119,6 +1123,22 @@ object ListenTogether {
     fun setHostOnlyControl(enabled: Boolean) =
         control("setHostOnlyControl") { put("enabled", enabled) }
 
+    fun requestSong(track: PartyTrack) {
+        val current = state.value
+        if (!current.supportsSongRequests || !current.controlsLocked || current.connection != Connection.LIVE) return
+        _state.update { it.copy(error = null, songRequestResult = null) }
+        control("requestSong") {
+            put("track", json.encodeToJsonElement(PartyTrack.serializer(), track))
+        }
+    }
+
+    fun reviewSongRequest(id: Long, approve: Boolean) {
+        val current = state.value
+        if (!current.supportsSongRequests || current.you?.isHost != true || current.connection != Connection.LIVE) return
+        _state.update { it.copy(error = null) }
+        control(if (approve) "approveSongRequest" else "dismissSongRequest") { put("requestId", id) }
+    }
+
     private fun control(action: String, body: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) {
         val frame = buildJsonObject {
             put("type", "control")
@@ -1323,6 +1343,8 @@ object ListenTogether {
                     members = party.members,
                     maxMembers = party.maxMembers,
                     hostOnlyControl = party.hostOnlyControl,
+                    supportsSongRequests = frame["supportsSongRequests"]?.jsonPrimitive?.content == "true",
+                    songRequests = party.songRequests,
                     playback = party.playback,
                     // A snapshot is the one message that carries the queue
                     // unconditionally — a device that has just arrived has no
@@ -1385,11 +1407,15 @@ object ListenTogether {
                 // upgrade mid-party does not silently unlock the party.
                 val hostOnly = frame["hostOnlyControl"]?.jsonPrimitive?.content?.toBooleanStrictOrNull()
                     ?: _state.value.hostOnlyControl
+                val requests = frame["songRequests"]?.let {
+                    runCatching { json.decodeFromJsonElement(ListSerializer(PartySongRequest.serializer()), it) }.getOrNull()
+                }
                 _state.update { current ->
                     current.copy(
                         members = members,
                         maxMembers = maxMembers,
                         hostOnlyControl = hostOnly,
+                        songRequests = requests ?: current.songRequests,
                         // This frame is the only place a promotion is ever
                         // announced — the server hands the role to an arbitrary
                         // survivor when a host leaves and says so nowhere else.
@@ -1402,6 +1428,12 @@ object ListenTogether {
                             ?: current.you,
                     )
                 }
+            }
+
+            "songRequestResult" -> {
+                val title = frame["title"]?.jsonPrimitive?.content ?: return
+                val approved = frame["approved"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: return
+                _state.update { it.copy(songRequestResult = title to approved) }
             }
 
             "activity" -> {

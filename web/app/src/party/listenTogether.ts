@@ -10,6 +10,7 @@ import {
   playbackOf,
   queueOf,
   snapshotOf,
+  songRequestsOf,
   type JoinRequest,
   type PartyActivity,
   type PartyMember,
@@ -17,6 +18,7 @@ import {
   type PartyPlayback,
   type PartyPreview,
   type PartyQueue,
+  type PartySongRequest,
   type PartyTrack,
 } from './models';
 
@@ -59,8 +61,11 @@ export interface PartyState {
   playback: PartyPlayback;
   /** Held apart from [playback] because it arrives apart; replaced only when it changed. */
   queue: PartyQueue;
+  songRequests: PartySongRequest[];
+  songRequestResult: { title: string; approved: boolean } | null;
   connection: Connection;
   supportsQueueStart: boolean;
+  supportsSongRequests: boolean;
   maxControlBytes: number;
   /** False until the first round trip; the playhead is a guess until then. */
   clockSynced: boolean;
@@ -78,8 +83,11 @@ const IDLE: PartyState = {
   hostOnlyControl: false,
   playback: EMPTY_PLAYBACK,
   queue: EMPTY_QUEUE,
+  songRequests: [],
+  songRequestResult: null,
   connection: 'offline',
   supportsQueueStart: false,
+  supportsSongRequests: false,
   maxControlBytes: DEFAULT_CONTROL_BYTES,
   clockSynced: false,
   roundTripMs: 0,
@@ -92,6 +100,10 @@ export const useParty = create<PartyState>()(() => IDLE);
 /** True for a listener in a party whose host has taken control of it. */
 export function controlsLocked(state: PartyState = useParty.getState()): boolean {
   return !!state.code && state.hostOnlyControl && state.you?.isHost !== true;
+}
+
+export function canRequestSongs(state: PartyState): boolean {
+  return state.supportsSongRequests && !!state.you && controlsLocked(state);
 }
 
 export class PartyError extends Error {
@@ -208,6 +220,7 @@ function adoptMembership(base: string, membership: PartyMembership): string {
     hostOnlyControl: party.hostOnlyControl,
     playback: party.playback,
     queue: party.queue,
+    songRequests: party.songRequests,
     connection: 'connecting',
     activity: useParty.getState().activity,
   });
@@ -341,8 +354,12 @@ function send(frame: Record<string, unknown>): void {
 }
 
 function control(action: string, body: Record<string, unknown> = {}): void {
+  if (!controlsLocked()) sendControl(action, body);
+}
+
+function sendControl(action: string, body: Record<string, unknown>): void {
   const state = useParty.getState();
-  if (!state.code || controlsLocked(state)) return;
+  if (!state.code) return;
   const ws = socket;
   if (state.connection !== 'live' || ws?.readyState !== WebSocket.OPEN) {
     useParty.setState({ error: 'Connecting to the party. Try again when it’s live.' });
@@ -411,6 +428,17 @@ export const party = {
   queueClear: (ifQueueSeq: number) => control('queueClear', { manualOnly: true, ifQueueSeq }),
   queueMove: (fromIndex: number, toIndex: number, videoId?: string, ifQueueSeq?: number) =>
     control('queueMove', { fromIndex, toIndex, videoId, ifQueueSeq }),
+  requestSong: ({ addedBy: _addedBy, queueEntryId: _queueEntryId, ...track }: PartyTrack) => {
+    if (!canRequestSongs(useParty.getState())) return;
+    useParty.setState({ error: null, songRequestResult: null });
+    sendControl('requestSong', { track });
+  },
+  reviewSongRequest: (requestId: number, approved: boolean) => {
+    const state = useParty.getState();
+    if (!state.supportsSongRequests || !state.you?.isHost) return;
+    useParty.setState({ error: null });
+    sendControl(approved ? 'approveSongRequest' : 'dismissSongRequest', { requestId });
+  },
   setMaxMembers: (maxMembers: number) => control('setMaxMembers', { maxMembers }),
   kick: (memberId: string) => control('kick', { memberId }),
   setAutoplay: (enabled: boolean) => control('setAutoplay', { enabled }),
@@ -578,8 +606,10 @@ function onFrame(text: string): void {
         playback: party.playback,
         // The one message that always carries the queue: a new arrival has no other way to learn it.
         queue: party.queue,
+        songRequests: party.songRequests,
         connection: 'live',
         supportsQueueStart: frame.supportsQueueStart === true,
+        supportsSongRequests: frame.supportsSongRequests === true,
         maxControlBytes: typeof frame.maxControlBytes === 'number' && frame.maxControlBytes > 0
           ? frame.maxControlBytes
           : DEFAULT_CONTROL_BYTES,
@@ -617,7 +647,14 @@ function onFrame(text: string): void {
       const hostOnlyControl = typeof frame.hostOnlyControl === 'boolean' ? frame.hostOnlyControl : state.hostOnlyControl;
       // The only place a promotion is announced.
       const you = (state.you && members.find((m) => m.memberId === state.you!.memberId)) ?? state.you;
-      useParty.setState({ members, maxMembers, hostOnlyControl, you });
+      const songRequests = Array.isArray(frame.songRequests) ? songRequestsOf(frame.songRequests) : state.songRequests;
+      useParty.setState({ members, maxMembers, hostOnlyControl, you, songRequests });
+      break;
+    }
+    case 'songRequestResult': {
+      if (typeof frame.approved !== 'boolean') return;
+      const title = typeof frame.title === 'string' ? frame.title : '';
+      useParty.setState({ songRequestResult: { title, approved: frame.approved } });
       break;
     }
     case 'activity': {

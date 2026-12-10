@@ -9,10 +9,13 @@ import { Artwork } from './Artwork';
 import { detailActions, detailArtworkWidth, detailHeaderLayout, detailHeadings } from './detailLayout';
 import { ExplicitBadge } from './ExplicitBadge';
 import { MotionArtwork } from './MotionArtwork';
+import { ShareButton } from './ShareMenu';
+import type { ShareTarget } from './shareLinks';
 import { artistHref } from './links';
 
 interface DetailHeaderProps {
   info: HeaderInfo;
+  shareTarget?: ShareTarget;
   onPlay: () => void;
   onShuffle: () => void;
   canPlay: boolean;
@@ -33,7 +36,7 @@ export const detailButton = {
  * Album and playlist header (report §3, §14): artwork with its glow, title,
  * artist, metadata, a three-line description, then Shuffle · Play.
  */
-export function DetailHeader({ info, onPlay, onShuffle, canPlay, extra, motion }: DetailHeaderProps) {
+export function DetailHeader({ info, onPlay, onShuffle, canPlay, extra, motion, shareTarget }: DetailHeaderProps) {
   const [expanded, setExpanded] = useState(false);
   const signedIn = useSignedIn();
   const setSaved = useSetListSaved();
@@ -117,6 +120,7 @@ export function DetailHeader({ info, onPlay, onShuffle, canPlay, extra, motion }
             {library.saved ? <Check size={18} strokeWidth={2.4} /> : <Plus size={18} strokeWidth={2.4} />}
           </button>
         )}
+        {shareTarget && <ShareButton target={shareTarget} />}
         {extra}
       </div>
     </div>

@@ -93,6 +93,7 @@ android {
         // the same GitHub release, told apart by file name. See
         // AppUpdateChecker.apkAssetUrl.
         buildConfigField("String", "UPDATE_APK_PREFIX", "\"BitChord-\"")
+        buildConfigField("String", "UPDATE_REPOSITORY", "\"kushagrasinghx/BitChord\"")
     }
 
     splits {
@@ -130,6 +131,17 @@ android {
         create("prod") {
             dimension = "env"
             // Matches defaultConfig — this is the package already shipped/installed.
+        }
+        create("cabaret") {
+            dimension = "env"
+            applicationId = "id.my.beel.cabaret"
+            resValue("string", "app_name", "Cabaret")
+            buildConfigField("String", "UPDATE_APK_PREFIX", "\"Cabaret-\"")
+            buildConfigField("String", "UPDATE_REPOSITORY", "\"nabeel1209/cabaret\"")
+            val server = localProps.getProperty("CABARET_PARTY_SERVER")
+                ?: System.getenv("CABARET_PARTY_SERVER")
+                ?: "https://jam.beel.my.id"
+            buildConfigField("String", "LISTEN_TOGETHER_SERVER", "\"${server.trim().trimEnd('/')}\"")
         }
     }
 

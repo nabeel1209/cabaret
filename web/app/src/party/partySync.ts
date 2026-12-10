@@ -102,7 +102,7 @@ let seedAttempted = false;
 let endedPlaybackSeq: number | null = null;
 let readyPlaybackSeq: number | null = null;
 /** The personal queue, put back after the party (PartyPersonalQueueStash). */
-let stash: { queue: ReturnType<typeof usePlayer.getState>['queue']; index: number; positionSec: number; wasPlaying: boolean } | null = null;
+let stash: ReturnType<typeof partyPlayer.stashQueue> | null = null;
 
 // ---- Outbound ------------------------------------------------------------------------
 
@@ -241,7 +241,7 @@ function reconcile(): void {
   if (!track) return seedEmptyParty(state);
 
   const entry = current();
-  if (entry?.track.videoId !== track.videoId) return load(state);
+  if (entry?.track.videoId !== track.videoId || usePlayer.getState().resumePositionSec !== null) return load(state);
   reconcileQueue(state);
   if (loadingVideoId === track.videoId) return;
   if (usePlayer.getState().status === 'error') return;
@@ -348,7 +348,7 @@ function reconcileQueue(state: PartyState): void {
 /** A new party plays nothing until someone presses something; the host hands it what's already playing. */
 function seedEmptyParty(state: PartyState): void {
   if (state.connection !== 'live') return;
-  if (state.you?.isHost !== true || !current() || state.queue.items.length) {
+  if (state.you?.isHost !== true || !current() || state.queue.items.length || usePlayer.getState().resumePositionSec !== null) {
     partyPlayer.setQueue(state.queue.items.map(toQueueEntry), -1);
     return;
   }
@@ -361,16 +361,14 @@ function seedEmptyParty(state: PartyState): void {
 }
 
 function onEnteredParty(): void {
-  const { queue, index, status } = usePlayer.getState();
-  stash = { queue, index, positionSec: getAudio()?.currentTime ?? 0, wasPlaying: status === 'playing' };
-  partyPlayer.cancelMix();
+  stash = partyPlayer.stashQueue();
 }
 
 function onLeftParty(): void {
   loadingVideoId = null;
   const saved = stash;
   stash = null;
-  if (saved) partyPlayer.restoreQueue(saved.queue, saved.index, saved.positionSec, saved.wasPlaying);
+  if (saved) partyPlayer.restoreQueue(saved);
 }
 
 // ---- AutoPlay: one supplier for the whole party ------------------------------------------

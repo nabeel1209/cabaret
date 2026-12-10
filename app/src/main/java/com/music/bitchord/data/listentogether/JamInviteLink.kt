@@ -1,6 +1,7 @@
 package com.music.bitchord.data.listentogether
 
 import android.content.Intent
+import com.music.bitchord.data.cabaret.Cabaret
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,11 +31,16 @@ object JamInviteLink {
     fun consume(intent: Intent?): Boolean {
         if (
             intent == null ||
-            intent.action != Intent.ACTION_VIEW ||
+            (intent.action != Intent.ACTION_VIEW && !(Cabaret.enabled && intent.action == Intent.ACTION_SEND)) ||
             intent.getBooleanExtra(EXTRA_CONSUMED, false)
         ) return false
 
-        val invite = parseInvite(intent.dataString) ?: return false
+        val invite = if (intent.action == Intent.ACTION_SEND) {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+            sharedLink.findAll(text).firstNotNullOfOrNull { parseInvite(it.value) }
+        } else {
+            parseInvite(intent.dataString)
+        } ?: return false
         intent.putExtra(EXTRA_CONSUMED, true)
         _pending.value = invite
         return true
@@ -68,16 +74,20 @@ object JamInviteLink {
         }
 
         // 2. Official web domain: https://bitchord.kushagrasingh.in/invite/<CODE>
-        if (scheme == "https" && host == HOST) {
+        if (scheme == "https" && uri.rawUserInfo == null && uri.port == -1 &&
+            (host == HOST || Cabaret.enabled && host == "music.beel.my.id")
+        ) {
             val match = INVITE_PATH.matchEntire(uri.path.orEmpty()) ?: return null
             val code = match.groupValues[1].uppercase()
-            return ParsedJamInvite(code = code, serverUrl = server)
+            val defaultServer = Cabaret.partyOrigin.takeIf { Cabaret.enabled && host == "music.beel.my.id" }
+            return ParsedJamInvite(code = code, serverUrl = server ?: defaultServer)
         }
 
         return null
     }
 
     fun url(code: String, customServer: String? = null): String {
+        if (Cabaret.enabled) return Cabaret.inviteUrl(code.uppercase(), customServer)
         val base = customServer?.trim()?.trimEnd('/')
         return if (!base.isNullOrBlank() && !base.equals(ORIGIN, ignoreCase = true)) {
             "$base/invite/${code.uppercase()}"
@@ -124,6 +134,7 @@ object JamInviteLink {
         return withScheme
     }
 
+    private val sharedLink = Regex("""https?://\S+""")
     private val INVITE_PATH = Regex("""/invite/([A-Za-z0-9]{${ListenTogether.CODE_LENGTH}})""")
 }
 

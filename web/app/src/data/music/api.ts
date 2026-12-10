@@ -84,8 +84,8 @@ export async function fetchSearch(query: string): Promise<SearchResults> {
 }
 
 /** YouTube Music's Songs shelf for [query]: what an import or a match is chosen from. */
-export async function searchSongs(query: string): Promise<Track[]> {
-  const yt = await getMusicClient();
+export async function searchSongs(query: string, { anonymous = false } = {}): Promise<Track[]> {
+  const yt = await (anonymous ? getInnertube() : getMusicClient());
   const search = await yt.music.search(query, { type: 'song' });
   const shelf = search.songs ?? search.contents?.find((c) => c.type === 'MusicShelf');
   return mapPlaylistTracks((shelf as { contents?: readonly unknown[] } | undefined)?.contents ?? []);

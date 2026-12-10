@@ -164,6 +164,8 @@ fun SongActionsMenu(
      */
     audioVersionMissing: Boolean = false,
     onShare: (() -> Unit)? = null,
+    onRequestSong: (() -> Unit)? = null,
+    songRequested: Boolean = false,
     /**
      * Copies what the app logged while starting this track. Null everywhere
      * except the player, where "this track" means something.
@@ -207,6 +209,16 @@ fun SongActionsMenu(
         fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
         val canRate = isOffline || signedIn
         val shareAction = onShare?.takeIf { !isOffline }
+        if (onRequestSong != null || songRequested) {
+            if (startsGroup()) IosMenuSeparator()
+            ActionRow(
+                icon = SfIcons.MusicNote,
+                label = stringResource(if (songRequested) R.string.cabaret_request_pending else R.string.cabaret_request_song),
+                accent = palette.accent,
+                enabled = !songRequested && onRequestSong != null,
+                onClick = { onRequestSong?.invoke() },
+            )
+        }
 
         // Leads with the actions it is opened for most, as tiles: the rating
         // — kept up after a tap, so the new state shows in place — and Share.

@@ -127,11 +127,6 @@ export default function SearchPage() {
   return (
     <>
       <PageHeader title="Search" />
-      {/*
-        The sticky scope bar holding the field (report §6: 62px, padding 12px 0). Its glass sits on
-        a layer behind it, not on the bar: an element with a backdrop-filter is a backdrop root, so
-        the suggestions inside it could only blur the bar itself and showed the page underneath unblurred.
-      */}
       <div className={searchBar}>
         <SearchField initial={query} onSearch={(q) => setParams(q ? { q } : {})} />
       </div>

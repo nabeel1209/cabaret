@@ -15,6 +15,7 @@ import {
 import { FavoriteButton } from '@/components/music/FavoriteButton';
 import { TrackMenu } from '@/components/music/TrackMenu';
 import { usePlayer } from '@/state/player';
+import { useParty } from '@/party/listenTogether';
 import { useUi } from '@/state/ui';
 import { Lcd } from './Lcd';
 import { usePlaybackControls } from './usePlaybackControls';
@@ -31,6 +32,7 @@ const fading = `${action} ${fadeForVolume}`;
 /** The floating glass player pill (report §1). */
 export function PlayerBar() {
   const sidePanel = useUi((s) => s.sidePanel);
+  const songRequests = useParty((s) => s.you?.isHost ? s.songRequests.length : 0);
   const toggleSidePanel = useUi((s) => s.toggleSidePanel);
   const videoId = usePlayer((s) => s.nowPlaying?.videoId ?? null);
   // The queue's entry for what's playing: the track menu needs the full track.
@@ -101,12 +103,13 @@ export function PlayerBar() {
             {sidePanel === 'lyrics' ? <LyricsActiveIcon size={18} /> : <LyricsIcon size={18} />}
           </button>
           <button
-            className={fading}
-            aria-label="Up Next"
+            className={`${fading} relative`}
+            aria-label={songRequests ? `Up Next, ${songRequests} pending song ${songRequests === 1 ? 'request' : 'requests'}` : 'Up Next'}
             aria-pressed={sidePanel === 'up-next'}
             onClick={() => toggleSidePanel('up-next')}
           >
             <UpNextIcon size={18} />
+            {songRequests > 0 && <span className="absolute top-1 right-0.5 size-1.5 rounded-full bg-key" aria-hidden="true" />}
           </button>
           <VolumeControl open={volumeOpen} onOpen={() => setVolumeOpen(true)} className={`${action} max-sm:hidden`} />
         </div>

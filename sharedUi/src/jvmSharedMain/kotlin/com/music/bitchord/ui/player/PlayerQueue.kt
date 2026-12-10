@@ -236,6 +236,8 @@ internal fun InlineQueue(
     onRevealPlayer: () -> Unit = {},
     onHidePlayer: () -> Unit = {},
     modifier: Modifier = Modifier,
+    headerAction: (@Composable () -> Unit)? = null,
+    attribution: ((Int, Song) -> String?)? = null,
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(listState) {
@@ -284,6 +286,7 @@ internal fun InlineQueue(
                 color = Color.White,
                 modifier = Modifier.weight(1f),
             )
+            headerAction?.invoke()
             if (tracks.user.isNotEmpty()) {
                 QueueClearButton(MaterialTheme.typography.titleMedium, controlsLocked, onClear)
             }
@@ -334,6 +337,7 @@ internal fun InlineQueue(
                         InlineQueueRow(
                             song = nowPlaying.song,
                             isCurrent = true,
+                            attribution = attribution?.invoke(nowPlaying.timelineIndex, nowPlaying.song),
                             onClick = { onJumpTo(nowPlaying.timelineIndex) },
                             onRemove = { onRemove(nowPlaying.timelineIndex) },
                             locked = controlsLocked,
@@ -350,7 +354,7 @@ internal fun InlineQueue(
                             QueueClearButton(MaterialTheme.typography.labelLarge, controlsLocked, onClear)
                         }
                     }
-                    queueSection(tracks.user, QueueSection.USER, drag, controlsLocked, onJumpTo, onRemove)
+                    queueSection(tracks.user, QueueSection.USER, drag, controlsLocked, onJumpTo, onRemove, attribution)
                 }
                 if (tracks.context.isNotEmpty()) {
                     item(key = "header-context") {
@@ -363,13 +367,13 @@ internal fun InlineQueue(
                             modifier = Modifier.padding(top = 16.dp, bottom = 6.dp).then(queueMotion()),
                         )
                     }
-                    queueSection(tracks.context, QueueSection.CONTEXT, drag, controlsLocked, onJumpTo, onRemove)
+                    queueSection(tracks.context, QueueSection.CONTEXT, drag, controlsLocked, onJumpTo, onRemove, attribution)
                 }
                 if (autoplayEnabled || tracks.autoplay.isNotEmpty()) {
                     item(key = "autoplay-heading") {
                         AutoplayHeading(hasTracks = tracks.autoplay.isNotEmpty(), modifier = queueMotion())
                     }
-                    queueSection(tracks.autoplay, QueueSection.AUTOPLAY, drag, controlsLocked, onJumpTo, onRemove)
+                    queueSection(tracks.autoplay, QueueSection.AUTOPLAY, drag, controlsLocked, onJumpTo, onRemove, attribution)
                 }
             }
             // The held row, drawn over the list where the finger is. Positioned
@@ -405,6 +409,7 @@ private fun LazyListScope.queueSection(
     locked: Boolean,
     onJumpTo: (Int) -> Unit,
     onRemove: (Int) -> Unit,
+    attribution: ((Int, Song) -> String?)?,
 ) {
     items(rows, key = { it.key }) { track ->
         val held = drag.held?.key == track.key
@@ -416,6 +421,7 @@ private fun LazyListScope.queueSection(
         InlineQueueRow(
             song = track.song,
             isCurrent = false,
+            attribution = attribution?.invoke(track.timelineIndex, track.song),
             onClick = { onJumpTo(track.timelineIndex) },
             onRemove = { onRemove(track.timelineIndex) },
             locked = locked,
@@ -728,6 +734,7 @@ private fun InlineQueueRow(
     modifier: Modifier = Modifier,
     /** @see InlineQueue */
     locked: Boolean = false,
+    attribution: String? = null,
     /** Shows the handle; drags on it go to the callbacks below. */
     draggable: Boolean = false,
     /** The copy drawn under the finger while the row is being moved. */
@@ -789,7 +796,8 @@ private fun InlineQueueRow(
                 color = if (isCurrent) Color.White else Color.White.copy(alpha = 0.92f),
             )
             Text(
-                text = song.artist,
+                text = if (attribution.isNullOrBlank()) song.artist
+                else listOf(song.artist, attribution).filter(String::isNotBlank).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.55f),
                 maxLines = 1,

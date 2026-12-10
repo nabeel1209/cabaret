@@ -60,6 +60,11 @@ android {
             dimension = "env"
             resValue("string", "app_name", "BitChord")
         }
+        create("cabaret") {
+            dimension = "env"
+            applicationId = "id.my.beel.cabaret"
+            resValue("string", "app_name", "Cabaret")
+        }
     }
 
     signingConfigs {

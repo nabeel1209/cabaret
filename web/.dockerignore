@@ -5,6 +5,7 @@
 **/*.tsbuildinfo
 **/.env
 **/.env.*
-app/public/downloads/
+app/public/downloads/*
+!app/public/downloads/cabaret-source.tar.gz
 docs/
 fixtures/

@@ -109,7 +109,7 @@ export function ListenTogetherSkeleton() {
 export function ExtensionSkeleton() {
   return (
     <div aria-busy="true">
-      <PageHeader title="BitChord Extension" />
+      <PageHeader title="Cabaret Extension" />
       <div className={settingsUi.body}>
         <Group rows={['value', 'value']} />
         <Group title="Get the extension" rows={['integration', 'integration']} />

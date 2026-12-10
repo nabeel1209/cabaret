@@ -29,9 +29,10 @@ function focusSearch(navigate: ReturnType<typeof useNavigate>) {
  * play/pause; ⌘/Ctrl+→ / ← next/previous; ⌘/Ctrl+↑ / ↓ volume; ⌘/Ctrl+F or
  * "/" focuses search; Esc closes the full-screen player, else the side panel.
  */
-export function useKeyboardShortcuts() {
+export function useKeyboardShortcuts(enabled = true) {
   const navigate = useNavigate();
   useEffect(() => {
+    if (!enabled) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey) return;
       const player = usePlayer.getState();
@@ -79,5 +80,5 @@ export function useKeyboardShortcuts() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [navigate]);
+  }, [enabled, navigate]);
 }

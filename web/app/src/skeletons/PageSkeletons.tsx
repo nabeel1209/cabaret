@@ -4,21 +4,24 @@ import { isLibrarySection, LIBRARY_SECTIONS } from '@/data/music/library';
 import { seeAllGrid, seeAllTracks } from '@/pages/pageStyles';
 import { PageHeader } from '@/components/PageHeader';
 import { SkeletonBlock, SkeletonLine } from '@/components/Skeleton';
+import { ArtistHero, artistHeroAspect, artistNameType } from '@/components/music/ArtistHero';
 import { DetailSkeleton, TrackListSkeleton } from './DetailSkeleton';
 import { ShelfItemSkeleton, ShelfSkeleton } from './ShelfSkeleton';
 
 // Route fallbacks. They live in the main bundle, so a route's skeleton shows
 // before its own chunk has loaded. The title is real text: it's known up front.
 
-export function HomeSkeleton() {
+export function HomeSkeleton({ header = <PageHeader title="Home" /> }: { header?: ReactNode } = {}) {
   return (
-    <div aria-busy="true">
-      <PageHeader title="Home" />
-      <ShelfSkeleton kind="square" />
-      <ShelfSkeleton kind="tracks" />
-      <ShelfSkeleton kind="square" />
-      <ShelfSkeleton kind="square" />
-    </div>
+    <>
+      {header}
+      <div aria-busy="true">
+        <ShelfSkeleton kind="square" />
+        <ShelfSkeleton kind="tracks" />
+        <ShelfSkeleton kind="square" />
+        <ShelfSkeleton kind="square" />
+      </div>
+    </>
   );
 }
 
@@ -45,15 +48,12 @@ export function PlaylistSkeleton() {
 export function ArtistSkeleton() {
   return (
     <div aria-busy="true">
-      {/* The artist hero is ~1.93:1 of the content column (604px tall at 1165px). */}
-      <div className="relative aspect-[1165/604] max-h-[56vh] overflow-hidden">
-        <SkeletonBlock className="size-full" radius={0} />
-        <div className="absolute inset-x-0 bottom-6 flex flex-col items-center gap-1.5 px-(--body-gutter)">
-          <SkeletonLine lineHeight={42} fontSize={32} width="min(220px, 60vw)" />
-          <SkeletonLine lineHeight={18} fontSize={12} width={108} />
-          <SkeletonBlock className="mt-2 size-11" radius="50%" />
+      <ArtistHero artwork={<SkeletonBlock className="w-full" aspectRatio={artistHeroAspect} radius={0} />}>
+        <div className={`flex h-[1.1em] items-center ${artistNameType}`} aria-hidden="true">
+          <SkeletonBlock width="min(9em, 72vw)" height=".75em" radius={4} />
         </div>
-      </div>
+        <SkeletonBlock className="mt-2 size-11" radius="50%" />
+      </ArtistHero>
       <ShelfSkeleton kind="tracks" />
       <ShelfSkeleton kind="square" />
       <ShelfSkeleton kind="square" />

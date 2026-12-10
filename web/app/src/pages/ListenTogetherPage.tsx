@@ -19,6 +19,7 @@ import {
 import { PartyAvatar } from '@/party/PartyAvatar';
 import { PartyInviteControls } from '@/party/PartyInviteControls';
 import { DEFAULT_PARTY_SIZE, PartySizeSelect } from '@/party/PartySizeSelect';
+import { PartySongRequests } from '@/party/PartySongRequests';
 import { usePartyMembership } from '@/party/useParty';
 import { usePlayer } from '@/state/player';
 import { Toggle } from './IntegrationSettings';
@@ -80,7 +81,7 @@ export default function ListenTogetherPage() {
         ) : (
           <StartOrJoin signedIn={signedIn} membership={membership} />
         )}
-        {partyError && <p className={error}>{partyError}</p>}
+        {partyError && <p className={error} role="alert">{partyError}</p>}
       </div>
     </div>
   );
@@ -166,7 +167,7 @@ function StartOrJoin({ signedIn, membership }: { signedIn: boolean; membership: 
           />
         </label>
       </section>
-      <p className={settingsUi.footer}>Leave the server empty to use BitChord’s. Anyone joining your party uses the server it’s on.</p>
+      <p className={settingsUi.footer}>Leave the server empty to use Cabaret’s. Anyone joining your party uses the server it’s on.</p>
     </>
   );
 }
@@ -280,13 +281,15 @@ function InParty({ code, membership }: { code: string; membership: Membership })
             {isHost && (
               <Toggle
                 label="Only I control the music"
-                detail="Others can listen but not play, pause, skip or change the queue."
+                detail={state.supportsSongRequests ? 'Guests can send song requests for you to approve.' : 'Others can listen but not play, pause, skip or change the queue.'}
                 checked={state.hostOnlyControl}
                 onChange={party.setHostOnlyControl}
               />
             )}
           </section>
           {locked && <p className={settingsUi.footer}>The host controls the music in this party. You can still pause your own device.</p>}
+
+          <PartySongRequests />
 
           {state.activity.length > 0 && (
             <>

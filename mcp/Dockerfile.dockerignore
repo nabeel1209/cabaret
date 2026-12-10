@@ -1,0 +1,7 @@
+**
+!mcp/package.json
+!mcp/package-lock.json
+!mcp/http.mjs
+!mcp/httpHandler.mjs
+!mcp/tools.mjs
+!web/shared/src/moodPlaylist.mjs

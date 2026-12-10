@@ -23,6 +23,12 @@ export interface PartyQueueContributor {
   avatarUrl?: string | null;
 }
 
+export interface PartySongRequest {
+  id: number;
+  track: PartyTrack;
+  requestedBy: PartyQueueContributor;
+}
+
 export interface PartyMember {
   memberId: string;
   userId: string;
@@ -74,6 +80,7 @@ export interface PartySnapshot {
   members: PartyMember[];
   playback: PartyPlayback;
   queue: PartyQueue;
+  songRequests: PartySongRequest[];
   serverMs: number;
 }
 
@@ -153,6 +160,13 @@ export function trackOf(raw: Partial<PartyTrack>): PartyTrack {
   };
 }
 
+export function songRequestsOf(raw: unknown): PartySongRequest[] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as PartySongRequest[])
+    .filter((request) => Number.isInteger(request?.id) && request.track?.videoId && request.requestedBy?.memberId)
+    .map((request) => ({ ...request, track: trackOf(request.track) }));
+}
+
 export function memberOf(raw: Partial<PartyMember>): PartyMember {
   return {
     memberId: raw.memberId ?? '',
@@ -175,6 +189,7 @@ export function snapshotOf(raw: Partial<PartySnapshot>): PartySnapshot {
     members: (raw.members ?? []).map(memberOf),
     playback: playbackOf(raw.playback),
     queue: queueOf(raw.queue),
+    songRequests: songRequestsOf(raw.songRequests),
     serverMs: raw.serverMs ?? 0,
   };
 }

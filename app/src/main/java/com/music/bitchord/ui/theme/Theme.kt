@@ -2,21 +2,32 @@ package com.music.bitchord.ui.theme
 
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.R
+import com.music.bitchord.data.cabaret.Cabaret
 import com.music.bitchord.data.settings.AppFont
 
 // Apple Music's signature red. No longer the primary accent, but kept for the
@@ -138,12 +149,72 @@ private fun Typography.withFamily(family: FontFamily) = Typography(
     labelSmall = labelSmall.copy(fontFamily = family),
 )
 
+@OptIn(ExperimentalTextApi::class)
+private val CabaretFontFamily = FontFamily(
+    listOf(FontWeight.W400, FontWeight.W500, FontWeight.W600, FontWeight.W700, FontWeight.W800).map { weight ->
+        Font(R.font.dm_sans, weight = weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
+    },
+)
+
+private val CabaretShapes = Shapes(
+    extraSmall = RoundedCornerShape(7.dp),
+    small = RoundedCornerShape(11.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(27.dp),
+)
+
+private fun cabaretColors(rgb: Int, dark: Boolean): androidx.compose.material3.ColorScheme {
+    val swatch = Color(0xFF000000.toInt() or rgb)
+    fun tint(neutral: Int, strength: Float): Color =
+        lerp(Color(neutral, neutral, neutral), swatch, strength)
+
+    val page = if (dark) tint(20, .13f) else tint(250, .09f)
+    val field = if (dark) tint(34, .16f) else tint(255, .05f)
+    val control = if (dark) tint(42, .17f) else tint(248, .09f)
+    val active = if (dark) tint(43, .22f) else tint(250, .16f)
+    val glass = if (dark) tint(42, .19f) else tint(255, .08f)
+    val ink = if (dark) Color.Black else Color.White
+    val edge = if (dark) Color.White else Color.Black
+    fun contrast(first: Color, second: Color): Float {
+        val a = first.luminance()
+        val b = second.luminance()
+        return (maxOf(a, b) + .05f) / (minOf(a, b) + .05f)
+    }
+    var accent = lerp(swatch, ink, .06f)
+    val surfaces = listOf(page, field, control, active, glass, ink)
+    repeat(60) {
+        if (surfaces.any { contrast(accent, it) < 4.5f }) accent = lerp(accent, edge, .08f)
+    }
+    val base = if (dark) DarkColors else LightColors
+    val text = if (dark) Color(0xFFF4F6FA) else Color(0xFF171D26)
+    val secondary = if (dark) Color(0xFFB3BECF) else Color(0xFF4C5868)
+    return base.copy(
+        primary = accent, onPrimary = ink, primaryContainer = active, onPrimaryContainer = text,
+        secondary = accent, onSecondary = ink, secondaryContainer = control, onSecondaryContainer = text,
+        background = page, onBackground = text, surface = field, onSurface = text,
+        surfaceVariant = control, onSurfaceVariant = secondary,
+        surfaceContainer = glass, surfaceContainerHigh = control,
+        outline = secondary.copy(alpha = .45f), outlineVariant = secondary.copy(alpha = .2f),
+    )
+}
+
 @Composable
 fun BitChordTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     font: AppFont = AppFont.DEFAULT,
     content: @Composable () -> Unit,
 ) {
+    if (Cabaret.enabled) {
+        val accent by Cabaret.accent.collectAsStateWithLifecycle()
+        MaterialTheme(
+            colorScheme = remember(accent, darkTheme) { cabaretColors(accent, darkTheme) },
+            typography = BitChordTypography.withFamily(CabaretFontFamily),
+            shapes = CabaretShapes,
+            content = content,
+        )
+        return
+    }
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColors else LightColors,
         typography = when (font) {
