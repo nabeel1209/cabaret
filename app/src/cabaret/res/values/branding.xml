@@ -1,6 +1,0 @@
-<resources>
-    <string name="onboarding_title">Make yourself at home in Cabaret</string>
-    <string name="wear_os_section">Cabaret for Wear OS</string>
-    <string name="wear_os_not_installed">Cabaret isn’t on this watch</string>
-    <string name="wear_os_installing">Installing Cabaret on your watch…</string>
-</resources>

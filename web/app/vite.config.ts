@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 
 // The development extension's id, pinned by its manifest `key`
 // (web/extension/dev-key/). Read at build time so the page can message it.
@@ -24,37 +24,10 @@ function requirePartyServer(mode: string): void {
   }
 }
 
-function cabaretAppLinks(fingerprint: string | undefined): Plugin {
-  return {
-    name: 'cabaret-android-app-links',
-    apply: 'build',
-    generateBundle() {
-      const value = fingerprint?.trim();
-      if (!value) return;
-      if (!/^(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$/.test(value)) {
-        this.error('VITE_CABARET_ANDROID_CERT_SHA256 must be a colon-separated SHA-256 certificate fingerprint.');
-      }
-      this.emitFile({
-        type: 'asset',
-        fileName: '.well-known/assetlinks.json',
-        source: JSON.stringify([{
-          relation: ['delegate_permission/common.handle_all_urls'],
-          target: {
-            namespace: 'android_app',
-            package_name: 'id.my.beel.cabaret',
-            sha256_cert_fingerprints: [value.toUpperCase()],
-          },
-        }]),
-      });
-    },
-  };
-}
-
 export default defineConfig(({ command, mode }) => {
   if (command === 'build') requirePartyServer(mode);
-  const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_');
   return {
-    plugins: [react(), tailwindcss(), cabaretAppLinks(env.VITE_CABARET_ANDROID_CERT_SHA256)],
+    plugins: [react(), tailwindcss()],
     define: {
       DEV_EXTENSION_ID: JSON.stringify(devExtensionId()),
     },

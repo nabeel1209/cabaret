@@ -248,8 +248,8 @@ export function Sidebar() {
           </PrefetchNavLink>
           <AccountButton />
           <div className="flex items-center justify-between sidebar-collapsed:flex-col sidebar-collapsed:gap-1">
-            <a className="inline-flex items-center gap-1 ps-1 type-callout text-primary hover:underline focus-visible:underline sidebar-collapsed:grid sidebar-collapsed:size-9 sidebar-collapsed:place-items-center sidebar-collapsed:rounded-nav sidebar-collapsed:ps-0 sidebar-collapsed:hover:bg-quinary sidebar-collapsed:focus-visible:bg-quinary" href={config.androidAppUrl} target="_blank" rel="noreferrer" data-tooltip="Android app">
-              <span className="sidebar-collapsed:sr-only">Android app</span>
+            <a className="inline-flex items-center gap-1 ps-1 type-callout text-primary hover:underline focus-visible:underline sidebar-collapsed:grid sidebar-collapsed:size-9 sidebar-collapsed:place-items-center sidebar-collapsed:rounded-nav sidebar-collapsed:ps-0 sidebar-collapsed:hover:bg-quinary sidebar-collapsed:focus-visible:bg-quinary" href={config.androidAppUrl} target="_blank" rel="noreferrer" data-tooltip="BitChord for Android">
+              <span className="sidebar-collapsed:sr-only">BitChord for Android</span>
               <ArrowUpRight size={14} strokeWidth={2} />
             </a>
             <PrefetchNavLink to="/settings" className="grid size-7 place-items-center rounded-nav text-secondary hover:bg-quinary hover:text-primary focus-visible:bg-quinary aria-[current=page]:bg-quinary aria-[current=page]:text-primary sidebar-collapsed:size-9" aria-label="Settings" data-tooltip="Settings" onClick={close}>

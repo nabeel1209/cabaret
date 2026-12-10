@@ -55,11 +55,11 @@ export function AppShell() {
   if (!onWatchPage && mobile && pathname !== '/home') {
     banner = (
       <Banner
-        title="Listen with the Android app"
+        title="Listen with BitChord for Android"
         detail="The Cabaret extension isn’t available in mobile browsers."
         action={
           <a className={bannerButtonClass} href={config.androidAppUrl} target="_blank" rel="noreferrer">
-            Get the Android app
+            Get BitChord for Android
           </a>
         }
       />

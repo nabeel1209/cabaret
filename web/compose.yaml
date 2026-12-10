@@ -8,8 +8,6 @@ services:
         VITE_PARTY_SERVER_URL: "${VITE_PARTY_SERVER_URL:?Set VITE_PARTY_SERVER_URL or pass --env-file web/app/.env.local}"
         VITE_MCP_URL: "${VITE_MCP_URL:-/mcp}"
         VITE_SOURCE_CODE_URL: "${VITE_SOURCE_CODE_URL:-}"
-        VITE_ANDROID_APP_URL: "${VITE_ANDROID_APP_URL:-}"
-        VITE_CABARET_ANDROID_CERT_SHA256: "${VITE_CABARET_ANDROID_CERT_SHA256:-}"
     restart: unless-stopped
     ports:
       - "${WEB_BIND_IP:-127.0.0.1}:${WEB_HOST_PORT:-8011}:80"

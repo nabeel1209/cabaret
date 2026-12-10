@@ -130,7 +130,7 @@ export default function HomePage() {
           <img src={listeningRoom} alt="" width={1312} height={437} />
           <h2 id="handoff-title" className="type-large-title-emphasized">Listen with the Android app</h2>
           <p className="text-secondary">This browser can’t install the Cabaret extension.</p>
-          <a className="primary-action justify-self-start" href={config.androidAppUrl} target="_blank" rel="noreferrer">Get the Android app</a>
+          <a className="primary-action justify-self-start" href={config.androidAppUrl} target="_blank" rel="noreferrer">Get BitChord for Android</a>
         </section>
       </>
     );

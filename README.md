@@ -10,8 +10,6 @@ player and works without an extension.
 - [Web and browser extension](web/README.md) covers setup, extension builds,
   and deployment.
 - [Go backend](backend/README.md) runs the room and playback sync APIs.
-- [Cabaret for Android](CABARET-NOTICE.md#cabaret-for-android) is the native
-  phone app, built from the `app` module's `cabaret` flavor.
 - [Playlist MCP](mcp/README.md) provides assistant-generated playlist links
   for the web app.
 

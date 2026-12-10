@@ -9,21 +9,3 @@ node_modules/
 .idea/
 AGENTS.md
 /output/
-
-# Android and Gradle
-.gradle/
-.kotlin/
-build/
-!gradle-wrapper.jar
-!gradle-wrapper.properties
-local.properties
-*.iml
-captures/
-.externalNativeBuild/
-.cxx/
-*.hprof
-keystore.properties
-*.jks
-*.keystore
-*.apk
-*.aab
